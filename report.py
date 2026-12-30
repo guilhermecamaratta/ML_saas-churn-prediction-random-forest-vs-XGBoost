@@ -9,7 +9,7 @@ import pandas as pd
 
 from settings import DEFAULT_RUN, MODEL_NAMES, ROOT
 from tree_traces import trace_models
-from visuals import draw_animation, precision_recall_plot
+from visuals import calibration_plot, draw_animation, precision_recall_plot
 
 
 def render_dashboard(results, summary, current):
@@ -17,6 +17,7 @@ def render_dashboard(results, summary, current):
     template = (ROOT / "dashboard.template.html").read_text(encoding="utf-8")
     winner = summary["winner"]
     test = summary["models"][winner]["test"]
+    gap = summary["test_ap_xgboost_minus_random_forest"]
     metric_rows = []
     for key, name in MODEL_NAMES.items():
         val = summary["models"][key]["validation"]
@@ -29,7 +30,9 @@ def render_dashboard(results, summary, current):
         "date": current.reference_date.iloc[0], "count": f"{len(current):,}",
         "winner": MODEL_NAMES[winner], "base_rate": f"{test['prevalence']:.2%}",
         "n_test": f"{test['rows']:,}", "events": f"{test['events']:,}",
-        "metrics": "".join(metric_rows), "sample_size": str(min(len(current), 300)),
+        "metrics": "".join(metric_rows), "flagged": f"{int(current.flagged.sum()):,}",
+        "brier_reference": f"{test['brier_constant_forecast']:.4f}",
+        "gap": f"{gap['difference']:+.4f}", "gap_low": f"{gap['ci_95'][0]:+.4f}", "gap_high": f"{gap['ci_95'][1]:+.4f}", "sample_size": str(min(len(current), 300)),
         "rows": current.head(300).to_json(orient="records").replace("<", r"\u003c"),
     }
     for key, value in fields.items():
@@ -45,6 +48,7 @@ def build_report(run):
     test = pd.read_csv(results / "test_predictions.csv")
     current = pd.read_csv(results / "current_predictions.csv")
     precision_recall_plot(test, summary, visuals / "precision_recall.png")
+    calibration_plot(summary, visuals / "calibration.png")
     # Follow the highest-ranked account so a reader can find it in the first CSV row.
     account = current.account_id.iloc[0]
     inputs = pd.read_csv(run / "data" / "current_features.csv")
@@ -52,7 +56,8 @@ def build_report(run):
     saved = joblib.load(run / "models" / "fitted.joblib")
     traces = trace_models(saved, row)
     for key, trace in traces.items():
-        draw_animation(key, trace, account, visuals)
+        draw_animation(key, trace, account, row.reference_date.iloc[0], visuals)
+        del trace["layouts"]  # Only the drawing needs the tree shapes.
     (visuals / "account_trace.json").write_text(
         json.dumps({"account_id": account, "reference_date": row.reference_date.iloc[0],
                     "models": traces}, indent=2), encoding="utf-8")

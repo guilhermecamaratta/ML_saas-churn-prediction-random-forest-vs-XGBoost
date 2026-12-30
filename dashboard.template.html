@@ -4,19 +4,19 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SaaS Churn Lab | Model comparison</title>
 <style>
-:root{color-scheme:light;--ink:#182b2b;--green:#09675b;--muted:#405b59;--line:#c9d4ce;--paper:#f6f5ee}
+:root{color-scheme:dark;--ink:#f0f5ff;--green:#4fd1b5;--muted:#a3b1c9;--line:#30405a;--paper:#0b1222;--panel:#141f32}
 *{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 system-ui,sans-serif}
 main{max-width:1060px;margin:auto;padding:36px 24px 64px}header{border-top:5px solid var(--green);padding-top:22px}
-h1,h2,p{margin:0 0 12px}h1{font:clamp(36px,6vw,65px)/1.06 Georgia,serif;letter-spacing:-.035em}
-h2{font:32px/1.12 Georgia,serif}section{margin-top:38px}header p,section>p{color:var(--muted);max-width:78ch}
+h1,h2,p{margin:0 0 12px}h1{font:clamp(36px,6vw,65px)/1.06 system-ui,sans-serif;letter-spacing:-.035em}
+h2{font:32px/1.12 system-ui,sans-serif}section{margin-top:38px}header p,section>p{color:var(--muted);max-width:78ch}
 .meta{font-weight:650;color:var(--green);margin-bottom:16px}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(185px,1fr));gap:12px;margin-top:23px}
-.card{background:#fff;border:1px solid var(--line);border-radius:8px;padding:15px 18px}.card strong{display:block;font-size:26px}.card span{color:var(--muted)}
-.scroll{overflow:auto;background:#fff;border:1px solid var(--line);border-radius:8px}table{border-collapse:collapse;width:100%;font-size:14px}
-th,td{text-align:right;padding:10px 13px;border-bottom:1px solid #e2e7e3;white-space:nowrap;font-variant-numeric:tabular-nums}
-th:first-child,td:first-child{text-align:left}thead{background:#eaf0eb}tbody tr:last-child>*{border:0}
-img{max-width:100%;height:auto;display:block}figure{margin:18px 0}.links{display:flex;flex-wrap:wrap;gap:10px 24px}a{color:var(--green)}
-input,select,button{font:inherit;color:var(--ink);background:#fff;border:1px solid #79958b;border-radius:5px;padding:6px 10px}
-.filters,nav{display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin:12px 0}label{display:grid;gap:3px;font-size:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:15px 18px}.card strong{display:block;font-size:26px}.card span{color:var(--muted)}
+.scroll{overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:8px}table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:right;padding:10px 13px;border-bottom:1px solid #26344c;white-space:nowrap;font-variant-numeric:tabular-nums}
+th:first-child,td:first-child{text-align:left}thead{background:#1b2940}tbody tr:last-child>*{border:0}
+img{max-width:100%;height:auto;display:block;border:1px solid var(--line);border-radius:8px}figure{margin:18px 0}.links{display:flex;flex-wrap:wrap;gap:10px 24px}a{color:var(--green)}
+input,select,button{font:inherit;color:var(--ink);background:var(--panel);border:1px solid #52658a;border-radius:5px;padding:6px 10px}
+.filters,nav{display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin:12px 0}label{display:grid;gap:3px;font-size:14px}label[hidden]{display:none}
 button:disabled{opacity:.45}nav span{min-width:110px}
 </style></head>
 <body><main><header><p class="meta">SaaS Churn Lab &nbsp; / &nbsp; {{date}}</p>
@@ -24,15 +24,18 @@ button:disabled{opacity:.45}nav span{min-width:110px}
 <p>Random Forest and XGBoost rank active subscriptions using the previous 90 days of activity. All accounts and cancellations in this experiment are synthetic.</p>
 <div class="cards"><div class="card"><span>Selected on validation</span><strong>{{winner}}</strong></div>
 <div class="card"><span>Active accounts scored</span><strong>{{count}}</strong></div>
+<div class="card"><span>Accounts flagged</span><strong>{{flagged}}</strong></div>
 <div class="card"><span>Test churn rate</span><strong>{{base_rate}}</strong></div></div></header>
 <section><h2>How the models performed</h2>
-<p>{{events}} cancellations occurred across {{n_test}} held-out account snapshots. Average precision (AP) measures the quality of the risk ranking. A lower Brier score means lower average squared probability error.</p>
+<p>{{events}} cancellations occurred across {{n_test}} held-out account snapshots. Average precision (AP) measures the quality of the risk ranking. A lower Brier score means lower average squared probability error. Always predicting the test churn rate would score {{brier_reference}}.</p>
+<p>XGBoost minus Random Forest test AP: {{gap}} (95% bootstrap interval {{gap_low}} to {{gap_high}}, resampling accounts).</p>
 <div class="scroll"><table><thead><tr><th>Model</th><th>Validation AP</th><th>Test AP</th><th>Test ROC AUC</th><th>Test Brier</th><th>Test precision</th><th>Test recall</th></tr></thead><tbody>{{metrics}}</tbody></table></div>
 <figure><img src="visuals/precision_recall.png" alt="Held-out precision versus recall for both models, with the test churn rate as a baseline."></figure>
+<figure><img src="visuals/calibration.png" alt="Average predicted risk versus observed cancellation rate in ten equal-sized groups of test rows, for both models."></figure>
 <p class="links"><a href="visuals/random_forest.gif">Watch Random Forest average its trees</a><a href="visuals/xgboost.gif">Watch XGBoost accumulate tree adjustments</a></p></section>
 <section><h2>Account risk scores</h2><p>Explore the {{sample_size}} highest-ranked accounts on {{date}}. An alert means the selected model reached its validation threshold.</p>
 <div class="filters"><label>Account ID<input id="search" placeholder="Search accounts" type="search"></label>
-<label>Alert status<select id="status"><option value="all">All accounts</option><option value="yes">Flagged</option><option value="no">Below threshold</option></select></label></div>
+<label id="status-filter">Alert status<select id="status"><option value="all">All accounts</option><option value="yes">Flagged</option><option value="no">Below threshold</option></select></label></div>
 <div class="scroll"><table><thead><tr><th>Account</th><th>Random Forest</th><th>XGBoost</th><th>Selected risk</th><th>Active days / 30</th><th>Alert</th></tr></thead><tbody id="accounts"></tbody></table></div>
 <nav aria-label="Results navigation"><button id="prev">Previous</button><span id="position" aria-live="polite"></span><button id="next">Next</button></nav></section></main>
 <script type="application/json" id="data">{{rows}}</script>
@@ -41,6 +44,8 @@ const records = JSON.parse(document.getElementById("data").textContent);
 const byId = (id) => document.getElementById(id);
 const pct = (value) => (100 * value).toFixed(2) + "%";
 let page = 0;
+// The filter only helps when the listed accounts include both statuses.
+byId("status-filter").hidden = new Set(records.map(row => row.flagged)).size < 2;
 function refresh() {
   const query = byId("search").value.trim().toLowerCase();
   const status = byId("status").value;

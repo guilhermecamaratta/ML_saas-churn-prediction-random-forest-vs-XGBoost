@@ -1,5 +1,6 @@
 """Measure ranking, probability quality and alert performance on separate time blocks."""
 import numpy as np
+import pandas as pd
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (average_precision_score, brier_score_loss, confusion_matrix,
                              log_loss, precision_recall_curve, roc_auc_score)
@@ -28,6 +29,49 @@ def choose_threshold(labels, risk):
     return float(thresholds[np.argmax(f1)])
 
 
+def calibration_by_decile(labels, risk):
+    """Compare average predicted risk with the observed churn rate in ten equal-sized groups."""
+    order = np.argsort(risk, kind="stable")
+    labels, risk = np.asarray(labels)[order], np.asarray(risk)[order]
+    return [{"rows": len(part), "mean_risk": float(risk[part].mean()), "churn_rate": float(labels[part].mean())}
+            for part in np.array_split(np.arange(len(risk)), 10)]
+
+
+def weighted_average_precision(labels, risk):
+    """Return a function of row weights. Sorting once makes thousands of resamples practical."""
+    labels, risk = np.asarray(labels, dtype=np.float64), np.asarray(risk)
+    order = np.argsort(-risk, kind="stable")
+    positive, ranked = labels[order], risk[order]
+    # Tied scores enter the ranked list together, as in scikit-learn.
+    last = np.r_[np.flatnonzero(np.diff(ranked)), len(ranked) - 1]
+
+    def average_precision(weights):
+        w = np.asarray(weights, dtype=np.float64)[order]
+        hits, seen = np.cumsum(w * positive)[last], np.cumsum(w)[last]
+        return float(np.sum(np.diff(hits, prepend=0) * hits / np.maximum(seen, 1e-15)) / hits[-1])
+    return average_precision
+
+
+def compare_average_precision(rows, first, second, seed, resamples=1000):
+    """Bootstrap the paired AP difference (first minus second), resampling whole accounts.
+
+    An account can appear on several dates. Drawing accounts keeps its related rows together.
+    The interval covers sampling of test accounts, not refitting or a different simulation.
+    """
+    codes, accounts = pd.factorize(rows["account_id"])
+    ap_first = weighted_average_precision(rows["churn_30d"], first)
+    ap_second = weighted_average_precision(rows["churn_30d"], second)
+    rng, count = np.random.default_rng(seed), len(accounts)
+    differences = []
+    for _ in range(resamples):
+        weights = np.bincount(rng.integers(0, count, count), minlength=count)[codes]
+        differences.append(ap_first(weights) - ap_second(weights))
+    everyone = np.ones(len(rows))
+    low, high = np.percentile(differences, [2.5, 97.5])
+    return {"difference": ap_first(everyone) - ap_second(everyone),
+            "ci_95": [float(low), float(high)], "resamples": resamples, "resampled_unit": "account"}
+
+
 def metrics(rows, risk, threshold):
     labels = rows["churn_30d"]
     tn, fp, fn, tp = confusion_matrix(labels, risk >= threshold, labels=[0, 1]).ravel()
@@ -39,10 +83,14 @@ def metrics(rows, risk, threshold):
         top_by_date.append({"date": day, "accounts": len(top), "observed_churns": int(top.churn_30d.sum()),
                             "precision": float(top.churn_30d.mean()),
                             "lift": float(top.churn_30d.mean() / group.churn_30d.mean())})
-    return {"rows": len(rows), "events": int(labels.sum()), "prevalence": float(labels.mean()),
+    # Brier needs a reference: always predicting the block's churn rate scores rate * (1 - rate).
+    rate = float(labels.mean())
+    return {"rows": len(rows), "events": int(labels.sum()), "prevalence": rate, "mean_risk": float(np.mean(risk)),
             "average_precision": float(average_precision_score(labels, risk)),
             "roc_auc": float(roc_auc_score(labels, risk)), "brier": float(brier_score_loss(labels, risk)),
+            "brier_constant_forecast": rate * (1 - rate),
             "log_loss": float(log_loss(labels, risk)), "threshold": threshold,
             "precision": float(p), "recall": float(r), "f1": float(2 * p * r / max(p + r, 1e-15)),
             "confusion_matrix": {"tn": int(tn), "fp": int(fp), "fn": int(fn), "tp": int(tp)},
-            "top_100_by_date": top_by_date}
+            "top_100_by_date": top_by_date,
+            "calibration_by_decile": calibration_by_decile(labels, risk)}

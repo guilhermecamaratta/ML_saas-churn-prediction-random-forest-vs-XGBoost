@@ -7,6 +7,31 @@ from scipy.special import expit, logit
 
 from evaluation import calibrate
 
+DRAWN_DEPTH = 4  # Levels of decisions shown in the animations.
+
+
+def forest_layout(tree):
+    """List the nodes in the top levels. The children of node k are 2k (left) and 2k + 1 (right)."""
+    structure, nodes, pending = tree.tree_, [], [(0, 1)]
+    while pending:
+        node, position = pending.pop()
+        nodes.append(position)
+        left, right = structure.children_left[node], structure.children_right[node]
+        if left != right and position < 1 << DRAWN_DEPTH:
+            pending += [(left, 2 * position), (right, 2 * position + 1)]
+    return sorted(nodes)
+
+
+def boosted_layout(tree):
+    nodes, pending = [], [(tree, 1)]
+    while pending:
+        node, position = pending.pop()
+        nodes.append(position)
+        if "leaf" not in node and position < 1 << DRAWN_DEPTH:
+            children = {child["nodeid"]: child for child in node["children"]}
+            pending += [(children[node["yes"]], 2 * position), (children[node["no"]], 2 * position + 1)]
+    return sorted(nodes)
+
 
 def forest_walk(tree, row, columns):
     """A scikit-learn split goes left for <= and right for >."""
@@ -41,10 +66,11 @@ def trace_models(saved, row):
     for key, bundle in saved["models"].items():
         model = bundle["estimator"]
         x = row[bundle["features"]]
-        paths, values = [], []
+        paths, values, layouts = [], [], []
         if key == "random_forest":
             for tree in model.estimators_:
                 path, value = forest_walk(tree, x, bundle["features"])
+                layouts.append(forest_layout(tree))
                 paths.append(path)
                 values.append(value)
             # The prefix at k is the mean of the first k leaf probabilities.
@@ -56,7 +82,9 @@ def trace_models(saved, row):
             base = float(logit(float(config["base_score"].strip("[]"))))
             leaves = booster.predict(xgb.DMatrix(x), pred_leaf=True)[0]
             for i, tree in enumerate(booster.get_dump(dump_format="json")):
-                path, leaf_id, adjustment = boosted_walk(json.loads(tree), x)
+                tree = json.loads(tree)
+                layouts.append(boosted_layout(tree))
+                path, leaf_id, adjustment = boosted_walk(tree, x)
                 if leaf_id != leaves[i]:
                     raise ValueError("The displayed path differs from XGBoost's fitted leaf.")
                 paths.append(path)
@@ -66,6 +94,6 @@ def trace_models(saved, row):
         expected = float(model.predict_proba(x)[0, 1])
         np.testing.assert_allclose(prefix[-1], expected, atol=2e-6)
         traces[key] = {"trees": len(values), "base_log_odds": base, "tree_outputs": values,
-                       "prefix_risks": prefix.tolist(), "paths": paths, "raw_risk": expected,
+                       "prefix_risks": prefix.tolist(), "paths": paths, "layouts": layouts, "raw_risk": expected,
                        "calibrated_risk": float(calibrate(bundle["calibrator"], [expected])[0])}
     return traces

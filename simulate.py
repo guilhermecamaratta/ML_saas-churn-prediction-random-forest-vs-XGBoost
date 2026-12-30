@@ -11,18 +11,20 @@ def simulate(folder, count, seed):
     rng = np.random.default_rng(seed)
     plan = rng.choice(["Starter", "Team", "Scale"], count, p=[0.45, 0.40, 0.15])
     seats = rng.integers(3, 81, count)
+    tenure = rng.integers(1, 721, count)
     accounts = pd.DataFrame({
         "account_id": [f"A{i:06d}" for i in range(1, count + 1)],
         "plan": plan,
         "seats": seats,
         "monthly_price_usd": seats * np.select([plan == "Team", plan == "Scale"], [39, 69], 19),
-        "tenure_at_start_days": rng.integers(1, 721, count),
+        "tenure_at_start_days": tenure,
     })
 
     # Hidden variables drive the simulation. The models only receive their observable effects.
     fit = rng.beta(2.5, 2.0, count)
     weekly = rng.random(count) < 0.22
-    renewal_day = rng.integers(0, 30, count)
+    # Billing repeats every 30 days from signup, so subscription age fixes the renewal day.
+    renewal_day = -tenure % 30
     engagement = fit.copy()
     friction = np.zeros(count)
     days_idle = np.zeros(count, dtype=int)

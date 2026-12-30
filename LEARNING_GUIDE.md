@@ -16,9 +16,9 @@ Both candidates see 24 numeric inputs. Subscription information supplies seats, 
 
 A **decision tree** repeatedly asks a question such as whether the account had fewer than two support tickets. Following the answer takes the account to the next question. The final node is called a **leaf**. Training chooses split rules from examples with known outcomes.
 
-**Random Forest** trains trees on different bootstrap samples (sampling training rows with replacement) and considers a random subset of features at each split. For A066138, the first two trees produced leaf churn rates of 23.68% and 44.44%. After two trees, the estimate was **(23.68% + 44.44%) / 2 = 34.06%**. The mean after all 120 trees was 24.08%.
+**Random Forest** trains trees on different bootstrap samples (sampling training rows with replacement) and considers a random subset of features at each split. For A085523, the first two trees produced leaf churn rates of 17.12% and 10.37%. After two trees, the estimate was **(17.12% + 10.37%) / 2 ≈ 13.74%**. The mean after all 120 trees was 20.36%.
 
-**XGBoost** grows trees sequentially. Each tree learns how to adjust the current scores to reduce the training loss. For the same account, the initial log-odds were −3.0138. The first tree added +0.1952. The sigmoid function converts the updated log-odds into risk, giving **1 / (1 + exp(2.8186)) ≈ 5.63%**. Subsequent adjustments can be positive or negative. After 160 trees, the raw probability was 41.62%. [Model definitions](models.py) · [Exact tree outputs and paths](showcase/visuals/account_trace.json)
+**XGBoost** grows trees sequentially. Each tree learns how to adjust the current scores to reduce the training loss. For the same account, the initial log-odds were −3.0084. The first tree added +0.1119. The sigmoid function converts the updated log-odds into risk, giving **1 / (1 + exp(2.8964)) ≈ 5.23%**. Subsequent adjustments can be positive or negative. After 160 trees, the raw probability was 36.38%. [Model definitions](models.py) · [Exact tree outputs and paths](showcase/visuals/account_trace.json)
 
 ## 4. Use the calendar to keep the evaluation honest
 
@@ -30,20 +30,22 @@ A **decision tree** repeatedly asks a question such as whether the account had f
 | Test | Oct 30, Nov 29 | How the frozen models perform on later outcomes |
 | Current scoring | Dec 31 | Which still-active accounts rank highest at year end |
 
-Each historical block's 30-day outcomes are observable before the next block starts. Accounts can appear on more than one date, as they would when a retention team rescores an existing customer base. The 149,719 test rows represent account-date observations. [Calendar](settings.py) · [Recorded split sizes](showcase/metrics.json)
+Each historical block's 30-day outcomes are observable before the next block starts. Accounts can appear on more than one date, as they would when a retention team rescores an existing customer base. The 149,429 test rows represent account-date observations. [Calendar](settings.py) · [Recorded split sizes](showcase/metrics.json)
 
 ## 5. Understand calibration, ranking and alerts
 
-**Calibration** fits a logistic curve to the model's raw log-odds using observed outcomes from July. It adjusts how a score translates into a probability. In the worked example, calibration maps the forest's raw 24.08% to **22.24%** and XGBoost's raw 41.62% to **37.23%**.
+**Calibration** fits a logistic curve to the model's raw log-odds using observed outcomes from July. It adjusts how a score translates into a probability. In the worked example, calibration maps the forest's raw 20.36% to **20.16%** and XGBoost's raw 36.38% to **34.61%**. The [calibration plot](showcase/visuals/calibration.png) checks the result on later dates by comparing average predicted risk with the observed cancellation rate in ten groups.
 
 **Average precision (AP)** summarizes how precision changes as more actual cancellations are recovered down the ranked list. High AP rewards putting eventual cancellations near the top. The experiment selects the model with the highest validation AP. The observed churn rate gives a reference level for an uninformative ranking.
 
-**An alert threshold** turns a continuous probability into a yes/no action. The code chooses each model's threshold by maximizing F1 on validation. For XGBoost the threshold was about **9.64%**. A066138 therefore received an alert. The threshold reflects the experiment's decision rule. A real retention team could select a cutoff based on outreach capacity and the costs of missed customers and unnecessary contacts. [Calculation and decision rules](evaluation.py)
+**A small lead can be luck.** XGBoost's test AP was 0.0009 higher. To see how much that gap depends on which accounts happened to be in the test, the code draws accounts with replacement 1,000 times and recomputes the difference. The middle 95% of those differences runs from −0.0009 to +0.0026. Because it includes zero, the test does not separate the models. This interval does not cover refitting on other training data.
+
+**An alert threshold** turns a continuous probability into a yes/no action. The code chooses each model's threshold by maximizing F1 on validation. For XGBoost the threshold was about **9.65%**. A085523 therefore received an alert. The threshold reflects the experiment's decision rule. A real retention team could select a cutoff based on outreach capacity and the costs of missed customers and unnecessary contacts. [Calculation and decision rules](evaluation.py)
 
 ## 6. Read a prediction and check a historical outcome
 
 1. Open the [current prediction sample](showcase/current_predictions_sample.csv). Each row contains the two calibrated estimates, the selected model, its final `churn_risk_30d` and the alert flag.
-2. Find A066138. Its **37.23%** is a probability estimate. We have only observations through December 31, so its January outcome is unknown.
+2. Find A085523. Its **34.61%** is a probability estimate. We have only observations through December 31, so its January outcome is unknown.
 3. Open the [historical test sample](showcase/test_predictions_sample.csv). Here `churn_30d` is observed, so you can compare each forecast with what happened. Probability quality is assessed across many forecasts.
 4. In the [scoring script](score_accounts.py), follow `predict_proba(... )[:, 1]` to `calibrate(...)`, then `churn_risk_30d`. That is the path from a row of measurements to the number in the CSV.
 
@@ -64,4 +66,4 @@ with np.load(data / "daily_activity.npz") as daily:
 print(accounts.loc[0, "account_id"], first_week.tolist())
 ```
 
-The simulator assigns a hidden product fit and time-varying engagement and friction. These influence both usage and cancellation. The features contain observable activity and subscription attributes. This design supports teaching and evaluation on simulated data. Performance on a real SaaS population would need its own historical validation.
+The simulator assigns a hidden product fit and time-varying engagement and friction. These influence both usage and cancellation. Cancellation can only happen on a renewal day, every 30 days counted from signup, so each active account has exactly one renewal inside a 30-day forecast. The features contain observable activity and subscription attributes. This design supports teaching and evaluation on simulated data. Performance on a real SaaS population would need its own historical validation.

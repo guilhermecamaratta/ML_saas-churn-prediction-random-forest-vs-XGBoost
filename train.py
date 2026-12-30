@@ -5,7 +5,7 @@ import time
 import joblib
 import pandas as pd
 
-from evaluation import calibrate, choose_threshold, fit_calibration, metrics
+from evaluation import calibrate, choose_threshold, compare_average_precision, fit_calibration, metrics
 from features import METADATA
 from models import make_models
 from settings import MODEL_NAMES
@@ -55,6 +55,8 @@ def train(run, splits, seed, jobs, count):
         comparison[f"{key}_risk"] = risk
         summary["models"][key]["test"] = metrics(test, risk, bundle["threshold"])
     summary["winner"] = winner
+    summary["test_ap_xgboost_minus_random_forest"] = compare_average_precision(
+        test, comparison["xgboost_risk"], comparison["random_forest_risk"], seed)
     pd.DataFrame(comparison).to_csv(results / "test_predictions.csv", index=False, float_format="%.10g")
     joblib.dump({"winner": winner, "models": bundles}, saved / "fitted.joblib", compress=3)
     (results / "metrics.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")

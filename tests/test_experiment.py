@@ -6,13 +6,16 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from sklearn.metrics import average_precision_score
+
+from evaluation import calibration_by_decile, compare_average_precision, weighted_average_precision
 from features import METADATA, churn_labels, snapshot
 from settings import CUTOFFS, DAYS, HORIZON
 from simulate import simulate
 from train import train
 from features import make_splits
 from score_accounts import score
-from tree_traces import trace_models
+from tree_traces import DRAWN_DEPTH, trace_models
 import joblib
 
 
@@ -26,6 +29,34 @@ class ForecastRules(unittest.TestCase):
         for earlier, later in zip(blocks, blocks[1:]):
             self.assertLess(max(earlier) + HORIZON, min(later))
         self.assertLess(max(blocks[-1]) + HORIZON, DAYS)
+
+    def test_cancellations_follow_the_billing_cycle(self):
+        with tempfile.TemporaryDirectory() as folder:
+            accounts, daily, endings = simulate(Path(folder), 1000, 7)
+        ended = endings < DAYS
+        age = accounts.tenure_at_start_days.to_numpy() + endings
+        self.assertGreater(ended.sum(), 0)
+        self.assertTrue((age[ended] % 30 == 0).all())
+        days, positions = np.nonzero(daily["failed_payments"])
+        self.assertTrue(((accounts.tenure_at_start_days.to_numpy()[positions] + days) % 30 == 0).all())
+
+    def test_average_precision_bootstrap(self):
+        rng = np.random.default_rng(3)
+        labels, weights = rng.integers(0, 2, 400), rng.integers(0, 4, 400)
+        risk = np.round(rng.random(400) + 0.2 * labels, 1)  # Rounding creates tied scores.
+        self.assertAlmostEqual(weighted_average_precision(labels, risk)(weights),
+                               average_precision_score(labels, risk, sample_weight=weights), places=12)
+        rows = pd.DataFrame({"account_id": np.arange(400) // 2, "churn_30d": labels})
+        same = compare_average_precision(rows, risk, risk, 1, resamples=20)
+        self.assertEqual((same["difference"], same["ci_95"]), (0.0, [0.0, 0.0]))
+        better = compare_average_precision(rows, labels + 0.0, risk, 1, resamples=50)
+        self.assertGreater(better["ci_95"][0], 0)
+
+    def test_calibration_groups_cover_every_row(self):
+        risk = np.linspace(0, 1, 105)
+        groups = calibration_by_decile((risk > 0.5).astype(int), risk)
+        self.assertEqual(sum(g["rows"] for g in groups), 105)
+        self.assertEqual((groups[0]["churn_rate"], groups[-1]["churn_rate"]), (0.0, 1.0))
 
     def test_future_activity_cannot_change_features(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -65,6 +96,11 @@ class ForecastRules(unittest.TestCase):
             row = splits["current"].loc[splits["current"].account_id == observed.account_id]
             traces = trace_models(joblib.load(run / "models" / "fitted.joblib"), row)
             for key, trace in traces.items():
+                for path, layout in zip(trace["paths"], trace["layouts"]):
+                    node = 1
+                    for _, _, operator, _ in path[:DRAWN_DEPTH]:
+                        node = 2 * node + (operator in (">", ">="))
+                    self.assertIn(node, layout)
                 self.assertAlmostEqual(trace["calibrated_risk"], observed[f"{key}_risk"], places=6)
                 self.assertAlmostEqual(trace["prefix_risks"][-1], trace["raw_risk"], places=6)
 

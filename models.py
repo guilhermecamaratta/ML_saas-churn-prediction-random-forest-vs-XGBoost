@@ -12,9 +12,10 @@ def make_models(seed, jobs):
                                     random_state=seed, n_jobs=jobs)
     # Boosting: each new tree learns an adjustment to the previous ensemble's
     # log-odds. The learning rate shrinks each adjustment. Histogram splits
-    # keep fitting practical on a CPU. Both models learn at the observed class mix.
+    # keep fitting practical on a CPU. Every tree sees all rows: XGBoost's row subsampling
+    # depends on the number of threads, so it would change the model between machines. Both models learn at the observed class mix.
     boosted = XGBClassifier(n_estimators=160, max_depth=4, learning_rate=0.055,
-                            min_child_weight=10, subsample=0.85, colsample_bytree=0.85,
+                            min_child_weight=10, colsample_bytree=0.85,
                             objective="binary:logistic", eval_metric="logloss",
                             tree_method="hist", device="cpu", random_state=seed, n_jobs=jobs)
     return {"random_forest": forest, "xgboost": boosted}

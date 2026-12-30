@@ -1,4 +1,4 @@
-"""Score an English feature table with the saved models. This stage requires no retraining."""
+"""Score a feature table with the saved models. This stage requires no retraining."""
 import argparse
 from pathlib import Path
 
