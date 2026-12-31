@@ -2,7 +2,7 @@
 import numpy as np
 import pandas as pd
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import (average_precision_score, brier_score_loss, confusion_matrix,
+from sklearn.metrics import (auc, average_precision_score, brier_score_loss, confusion_matrix,
                              log_loss, precision_recall_curve, roc_auc_score)
 
 
@@ -72,17 +72,41 @@ def compare_average_precision(rows, first, second, seed, resamples=1000):
             "ci_95": [float(low), float(high)], "resamples": resamples, "resampled_unit": "account"}
 
 
+def outreach_by_date(rows, risk, k=100):
+    """Score a separate outreach list per date; break tied risks by account ID."""
+    result = []
+    for day, group in rows.assign(risk=risk).groupby("reference_date"):
+        ranked = group.sort_values(["risk", "account_id"], ascending=[False, True]).churn_30d.to_numpy()
+        top = ranked[:k]
+        positions = np.arange(1, len(top) + 1)
+        events = int(ranked.sum())
+        hits = int(top.sum())
+        discounts = 1 / np.log2(positions + 1)
+        ideal_hits = min(events, len(top))
+        positive_positions = np.flatnonzero(ranked)
+        # A hit at rank j contributes the precision of the first j reviews.
+        precision_at_hits = (top.cumsum() / positions)[top == 1]
+        result.append({
+            "date": day, "accounts": len(top), "observed_churns": hits,
+            "precision": float(top.mean()),
+            "lift": float(top.mean() / ranked.mean()) if events else None,
+            "recall": hits / events if events else 0.0,
+            "ap_at_k": float(precision_at_hits.sum() / ideal_hits) if events else 0.0,
+            "ndcg_at_k": float(top @ discounts / discounts[:ideal_hits].sum()) if events else 0.0,
+            "reciprocal_rank": float(1 / (positive_positions[0] + 1)) if events else 0.0,
+        })
+    return result
+
+
+def pr_auc(labels, risk):
+    precision, recall, _ = precision_recall_curve(labels, risk)
+    return float(auc(recall, precision))
+
+
 def metrics(rows, risk, threshold):
     labels = rows["churn_30d"]
     tn, fp, fn, tp = confusion_matrix(labels, risk >= threshold, labels=[0, 1]).ravel()
     p, r = tp / max(tp + fp, 1), tp / max(tp + fn, 1)
-    top_by_date = []
-    for day, group in rows.assign(risk=risk).groupby("reference_date"):
-        # Break tied scores by ID so the outreach list can be reproduced.
-        top = group.sort_values(["risk", "account_id"], ascending=[False, True]).head(100)
-        top_by_date.append({"date": day, "accounts": len(top), "observed_churns": int(top.churn_30d.sum()),
-                            "precision": float(top.churn_30d.mean()),
-                            "lift": float(top.churn_30d.mean() / group.churn_30d.mean())})
     # Brier needs a reference: always predicting the block's churn rate scores rate * (1 - rate).
     rate = float(labels.mean())
     return {"rows": len(rows), "events": int(labels.sum()), "prevalence": rate, "mean_risk": float(np.mean(risk)),
@@ -92,5 +116,5 @@ def metrics(rows, risk, threshold):
             "log_loss": float(log_loss(labels, risk)), "threshold": threshold,
             "precision": float(p), "recall": float(r), "f1": float(2 * p * r / max(p + r, 1e-15)),
             "confusion_matrix": {"tn": int(tn), "fp": int(fp), "fn": int(fn), "tp": int(tp)},
-            "top_100_by_date": top_by_date,
+            "pr_auc": pr_auc(labels, risk), "top_100_by_date": outreach_by_date(rows, risk),
             "calibration_by_decile": calibration_by_decile(labels, risk)}

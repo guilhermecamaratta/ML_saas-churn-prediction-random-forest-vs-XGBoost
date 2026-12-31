@@ -8,7 +8,7 @@ import pandas as pd
 
 from sklearn.metrics import average_precision_score
 
-from evaluation import calibration_by_decile, compare_average_precision, weighted_average_precision
+from evaluation import calibration_by_decile, compare_average_precision, outreach_by_date, weighted_average_precision
 from features import METADATA, churn_labels, snapshot
 from settings import CUTOFFS, DAYS, HORIZON
 from simulate import simulate
@@ -57,6 +57,25 @@ class ForecastRules(unittest.TestCase):
         groups = calibration_by_decile((risk > 0.5).astype(int), risk)
         self.assertEqual(sum(g["rows"] for g in groups), 105)
         self.assertEqual((groups[0]["churn_rate"], groups[-1]["churn_rate"]), (0.0, 1.0))
+
+    def test_outreach_budget_and_first_hit(self):
+        rows = pd.DataFrame({"account_id": ["B", "A", "C", "D", "A", "B", "A"],
+                             "reference_date": ["one"] * 4 + ["two"] * 2 + ["zero"],
+                             "churn_30d": [1, 0, 1, 1, 0, 1, 0]})
+        scores = [0.9, 0.9, 0.6, 0.3, 0.8, 0.2, 0.5]
+        first, second, empty = outreach_by_date(rows, scores, k=2)
+        # A and B tie on day one. ID breaks the tie, so the first hit is second.
+        self.assertEqual(first["precision"], 0.5)
+        self.assertAlmostEqual(first["recall"], 1 / 3)
+        self.assertEqual(first["ap_at_k"], 0.25)
+        self.assertAlmostEqual(first["ndcg_at_k"], 1 / (1 + np.log2(3)))
+        self.assertEqual(first["reciprocal_rank"], 0.5)
+        self.assertEqual(second["ap_at_k"], 0.5)  # Only one cancellation was possible.
+        self.assertEqual(empty["accounts"], 1)
+        self.assertEqual(empty["reciprocal_rank"], 0)
+        self.assertIsNone(empty["lift"])
+        # Reciprocal rank searches the whole list even if the first hit is beyond k.
+        self.assertEqual(outreach_by_date(rows, scores, k=1)[0]["reciprocal_rank"], 0.5)
 
     def test_future_activity_cannot_change_features(self):
         with tempfile.TemporaryDirectory() as folder:
