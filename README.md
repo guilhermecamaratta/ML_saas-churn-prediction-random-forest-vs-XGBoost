@@ -2,6 +2,9 @@
 
 **Random Forest vs XGBoost vs Neural Network, tested on real telecom customers**
 
+📘 **Full project guide (PDF, 10 pages):** [English](docs/churn-project-guide.pdf) · [Português](docs/guia-do-projeto-churn.pdf)<br>
+It explains the data, how each model works, every metric, the results and what each file does. You do not need any previous knowledge.
+
 When a customer leaves a company, we call it **churn**. If a company knows who may leave, it can try to help those customers before it is too late.
 
 In this project, three machine learning models try to predict churn with **real data from 3,150 customers of a phone company in Iran**. In this data, 495 customers left. The models look at how each person used the phone during **months 1 to 9**. Then they predict who will have left by the **end of month 12**.
@@ -237,7 +240,7 @@ Settings chosen:
 - **XGBoost:** `learning_rate=0.05`, `max_depth=5`, `min_child_weight=1`, `n_estimators=300`
 - **MLP:** `alpha=0.01`, `hidden_layer_sizes=[64, 32]`, `max_iter=500`
 
-More files: [all metrics](showcase/metrics.json) · [test predictions](showcase/test_predictions.csv) · [learning guide](LEARNING_GUIDE.md) · [tree details for C1623](showcase/visuals/customer_trace.json)
+More files: project guide in [English](docs/churn-project-guide.pdf) and [Portuguese](docs/guia-do-projeto-churn.pdf) · [all metrics](showcase/metrics.json) · [test predictions](showcase/test_predictions.csv) · [learning guide](LEARNING_GUIDE.md) · [tree details for C1623](showcase/visuals/customer_trace.json)
 
 ## Data source and license
 
