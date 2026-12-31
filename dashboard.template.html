@@ -30,6 +30,7 @@ button:disabled{opacity:.45}nav span{min-width:110px}
 <section><h2>How the models performed</h2>
 <p>{{events}} of the {{n_test}} test customers left. Saying that everyone stays would be right {{stay_accuracy}} of the time and find none of them. Predicting the churn rate for everyone gives a Brier score of {{brier_reference}}.</p>
 {{metrics}}
+<figure><img src="visuals/model_comparison.png" alt="Test precision and recall of the three models, side by side, with a line at 75%."></figure>
 <h3>Confusion matrix: what happened after each decision?</h3>
 {{confusion}}
 <figure><img src="visuals/precision_recall.png" alt="Test precision against recall for the three models, with the chosen cutoffs marked and the churn rate as a baseline."></figure>

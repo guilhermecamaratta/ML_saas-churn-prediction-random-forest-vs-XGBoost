@@ -9,7 +9,7 @@ import pandas as pd
 
 from settings import DEFAULT_RUN, MODEL_NAMES, ROOT, TARGET
 from tree_traces import trace_models
-from visuals import calibration_plot, draw_animation, precision_recall_plot
+from visuals import calibration_plot, draw_animation, model_comparison_plot, precision_recall_plot
 
 MEASURES = [
     ("Precision", "precision", ".1%", "Of the customers we flagged, how many really left? Higher means fewer false alarms."),
@@ -74,6 +74,7 @@ def build_report(run):
     visuals.mkdir(exist_ok=True)
     summary = json.loads((results / "metrics.json").read_text(encoding="utf-8"))
     predictions = pd.read_csv(results / "test_predictions.csv")
+    model_comparison_plot(summary, visuals / "model_comparison.png")
     precision_recall_plot(predictions, summary, visuals / "precision_recall.png")
     calibration_plot(summary, visuals / "calibration.png")
     # Follow a customer the forest is unsure about, so its trees disagree. The outcome plays no part.

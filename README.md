@@ -6,6 +6,10 @@ In this project, three machine learning models try to predict churn with **real 
 
 **The result in one sentence:** in the final test, XGBoost found **85 of the 102 customers who left** (recall of 83.3%), and **85 of its 113 alerts were right** (precision of 75.2%).
 
+![Bar chart of precision and recall in the test. Random Forest: 67.9% and 93.1%. XGBoost: 75.2% and 83.3%. MLP: 68.1% and 90.2%. Only XGBoost is above 75% in both.](showcase/visuals/model_comparison.png)
+
+**How to read this chart:** each model has two bars, and higher is better. **XGBoost had the best balance in this test:** it is the only model with both bars above the 75% line. Random Forest and the MLP found more of the customers who left, but they also made more false alarms. The test is small, so [another group of customers could change the order](#can-we-trust-these-numbers).
+
 **On this page:** [Watch the models](#watch-the-models-make-a-prediction) · [What we did](#what-we-did-step-by-step) · [Results](#results-on-the-test-customers) · [Can we trust it?](#can-we-trust-these-numbers) · [Run it](#run-it-yourself)
 
 ## Watch the models make a prediction

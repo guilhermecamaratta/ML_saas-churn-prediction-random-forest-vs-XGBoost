@@ -7,6 +7,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.ticker import PercentFormatter
+from matplotlib.patches import FancyBboxPatch
 from PIL import Image, ImageDraw, ImageFont
 from sklearn.metrics import precision_recall_curve
 
@@ -39,6 +40,35 @@ def finish(fig, ax, xlabel, ylabel, legend, path):
     ax.set_xlabel(xlabel, color=MUTED, size=11, labelpad=10)
     ax.set_ylabel(ylabel, color=MUTED, size=11, labelpad=10)
     ax.legend(frameon=False, loc=legend, labelcolor=INK, fontsize=11)
+    fig.savefig(path, dpi=150, facecolor=BG)
+    plt.close(fig)
+
+
+def model_comparison_plot(metrics, path, goal=.75):
+    """Precision and recall side by side. The title and the highlight follow the results."""
+    scores = {name: metrics["models"][key]["test"] for key, name in MODEL_NAMES.items()}
+    above = [name for name, test in scores.items() if min(test["precision"], test["recall"]) >= goal]
+    title = (f"Only {above[0]} is above {goal:.0%} in both precision and recall" if len(above) == 1
+             else f"{len(above)} of {len(scores)} models are above {goal:.0%} in both precision and recall")
+    fig, ax = dark_axes(title)
+    ax.grid(axis="x", visible=False)
+    for i, (name, test) in enumerate(scores.items()):
+        if name in above:
+            ax.add_patch(FancyBboxPatch((i - .42, .01), .84, 1.12, boxstyle="round,pad=0,rounding_size=.03",
+                                        fc=PANEL, ec=MUTED, lw=1.2, zorder=0))
+            ax.text(i, 1.07, f"Both above {goal:.0%}", color=INK, size=12, weight="bold", ha="center", va="center")
+        for shift, key, color in ((-.17, "precision", "#338ced"), (.17, "recall", "#c98500")):
+            ax.bar(i + shift, test[key], .32, color=color, zorder=2)
+            ax.text(i + shift, test[key] + .015, f"{test[key]:.1%}", color=INK, size=15, weight="bold", ha="center")
+            ax.text(i + shift, .04, key.title(), color=BG, size=11.5, weight="bold", ha="center", zorder=3)
+    ax.axhline(goal, color=INK, ls=(0, (4, 4)), lw=1.3, zorder=2.5)
+    ax.text(2.48, goal + .012, f"{goal:.0%}", color=INK, size=11, ha="right")
+    ax.set(xlim=(-.5, 2.5), ylim=(0, 1.15), yticks=[0, .25, .5, .75, 1])
+    ax.xaxis.set_major_formatter(plt.NullFormatter())
+    ax.set_xticks(range(len(scores)), scores, size=13, color=INK, weight="bold")
+    test = next(iter(scores.values()))
+    fig.supxlabel(f"{test['rows']} test customers, {test['events']} of whom left. Precision: how many alerts were right. "
+                  "Recall: how many leavers were found.", color=MUTED, size=10.5)
     fig.savefig(path, dpi=150, facecolor=BG)
     plt.close(fig)
 
