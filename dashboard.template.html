@@ -14,6 +14,7 @@ h2{font:32px/1.12 system-ui,sans-serif}section{margin-top:38px}header p,section>
 .scroll{overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:8px}table{border-collapse:collapse;width:100%;font-size:14px}
 th,td{text-align:right;padding:10px 13px;border-bottom:1px solid #26344c;white-space:nowrap;font-variant-numeric:tabular-nums}
 th:first-child,td:first-child{text-align:left}thead{background:#1b2940}tbody tr:last-child>*{border:0}
+.metric-table th:last-child,.metric-table td:last-child{text-align:left;white-space:normal;min-width:20ch}
 img{max-width:100%;height:auto;display:block;border:1px solid var(--line);border-radius:8px}figure{margin:18px 0}.links{display:flex;flex-wrap:wrap;gap:10px 24px}a{color:var(--green)}
 input,select,button{font:inherit;color:var(--ink);background:var(--panel);border:1px solid #52658a;border-radius:5px;padding:6px 10px}
 .filters,nav{display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin:12px 0}label{display:grid;gap:3px;font-size:14px}label[hidden]{display:none}
@@ -27,9 +28,9 @@ button:disabled{opacity:.45}nav span{min-width:110px}
 <div class="card"><span>Accounts flagged</span><strong>{{flagged}}</strong></div>
 <div class="card"><span>Test churn rate</span><strong>{{base_rate}}</strong></div></div></header>
 <section><h2>How the models performed</h2>
-<p>{{events}} cancellations occurred across {{n_test}} held-out account snapshots. Average precision (AP) measures the quality of the risk ranking. A lower Brier score means lower average squared probability error. Always predicting the test churn rate would score {{brier_reference}}.</p>
-<p>XGBoost minus Random Forest test AP: {{gap}} (95% bootstrap interval {{gap_low}} to {{gap_high}}, resampling accounts).</p>
-<div class="scroll"><table><thead><tr><th>Model</th><th>Validation AP</th><th>Test AP</th><th>Test ROC AUC</th><th>Test Brier</th><th>Test precision</th><th>Test recall</th></tr></thead><tbody>{{metrics}}</tbody></table></div>
+<p>Each test observation is one account on one date. In {{n_test}} observations, {{events}} were followed by cancellation within 30 days ({{base_rate}}). Always predicting renewal would give {{renewal_accuracy}} accuracy and miss every cancellation.</p>
+<div class="scroll"><table class="metric-table"><thead><tr><th scope="col">Test metric or setting</th><th scope="col">Random Forest</th><th scope="col">XGBoost</th><th scope="col">How to read it</th></tr></thead><tbody>{{metrics}}</tbody></table></div>
+<p>Before testing, validation average precision was {{forest_val_ap}} for Random Forest and {{boost_val_ap}} for XGBoost. On the test dates, the AP difference (XGBoost minus Random Forest) was {{gap}}. The 95% interval from resampling whole accounts was {{gap_low}} to {{gap_high}}. For a probability-error reference, predicting the same test churn rate for every account gives a Brier score of {{brier_reference}}.</p>
 <figure><img src="visuals/precision_recall.png" alt="Held-out precision versus recall for both models, with the test churn rate as a baseline."></figure>
 <figure><img src="visuals/calibration.png" alt="Average predicted risk versus observed cancellation rate in ten equal-sized groups of test rows, for both models."></figure>
 <p class="links"><a href="visuals/random_forest.gif">Watch Random Forest average its trees</a><a href="visuals/xgboost.gif">Watch XGBoost accumulate tree adjustments</a></p></section>
