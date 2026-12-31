@@ -1,20 +1,53 @@
 # Can we predict which customers will leave?
 
+**Random Forest vs XGBoost vs Neural Network, tested on real telecom customers**
+
 When a customer leaves a company, we call it **churn**. If a company knows who may leave, it can try to help those customers before it is too late.
 
 In this project, three machine learning models try to predict churn with **real data from 3,150 customers of a phone company in Iran**. In this data, 495 customers left. The models look at how each person used the phone during **months 1 to 9**. Then they predict who will have left by the **end of month 12**.
 
-**The result in one sentence:** in the final test, XGBoost found **85 of the 102 customers who left** (recall of 83.3%), and **85 of its 113 alerts were right** (precision of 75.2%).
+**Two models are made of decision trees** (Random Forest and XGBoost), and **one is a neural network** (MLP). [See the difference](#which-model-is-a-neural-network).
 
-![Bar chart of precision and recall in the test. Random Forest: 67.9% and 93.1%. XGBoost: 75.2% and 83.3%. MLP: 68.1% and 90.2%. Only XGBoost is above 75% in both.](showcase/visuals/model_comparison.png)
+## Which model performed best?
 
-**How to read this chart:** each model has two bars, and higher is better. **XGBoost had the best balance in this test:** it is the only model with both bars above the 75% line. Random Forest and the MLP found more of the customers who left, but they also made more false alarms. The test is small, so [another group of customers could change the order](#can-we-trust-these-numbers).
+**XGBoost performed best in our test.** It found **85 of the 102 customers who left** (recall of 83.3%), and **85 of its 113 alerts were right** (precision of 75.2%).
 
-**On this page:** [Watch the models](#watch-the-models-make-a-prediction) · [What we did](#what-we-did-step-by-step) · [Results](#results-on-the-test-customers) · [Can we trust it?](#can-we-trust-these-numbers) · [Run it](#run-it-yourself)
+![Bar chart titled "XGBoost performed best in this test". Random Forest: precision 67.9%, recall 93.1%, F1 0.785. XGBoost: precision 75.2%, recall 83.3%, F1 0.791. Neural network: precision 68.1%, recall 90.2%, F1 0.776.](showcase/visuals/model_comparison.png)
+
+- **Precision** (blue): when the model raises an alert, how often is it right?
+- **Recall** (yellow): of all the customers who left, how many did the model find?
+- **F1 score:** one number that combines both. It is high only when both are high.
+
+| Model | What it did best | What it did worse |
+| --- | --- | --- |
+| 🏆 **XGBoost** | Best balance, and the fewest false alarms (28) | Missed 17 customers who left |
+| **Random Forest** | Found the most customers who left (95 of 102) | Most false alarms (45) |
+| **Neural network (MLP)** | Found 92 of 102 customers who left | 43 false alarms, and the lowest F1 score |
+
+**Is the victory big?** No, it is small. When we repeated the experiment with 20 different groups of customers, the neural network did as well as XGBoost. So XGBoost won this test, but we cannot say that it is always better. [See why](#can-we-trust-these-numbers).
+
+**On this page:** [Best model](#which-model-performed-best) · [Trees or neural network?](#which-model-is-a-neural-network) · [Watch the models](#watch-the-models-make-a-prediction) · [What we did](#what-we-did-step-by-step) · [Results](#results-on-the-test-customers) · [Can we trust it?](#can-we-trust-these-numbers) · [Run it](#run-it-yourself)
+
+## Which model is a neural network?
+
+**Only the MLP is a neural network.** Random Forest and XGBoost do **not** use neural networks. They are groups of decision trees.
+
+| Model | Neural network? | What it is made of | How it reaches an answer |
+| --- | --- | --- | --- |
+| **Random Forest** | No | 120 decision trees that work separately | Takes the **average** of all the trees |
+| **XGBoost** | No | 300 small decision trees that work one after another | **Adds** the corrections of all the trees |
+| **MLP** | **Yes** | 96 artificial neurons in two layers, plus one final neuron | Passes **signals** from layer to layer |
+
+**What is the difference?**
+
+- A **decision tree** asks yes-or-no questions, such as "Did this customer make more than 34 calls?". You can read the questions and follow the path.
+- A **neural network** asks no questions. It multiplies and adds numbers many times. This makes it harder to explain in words.
+
+The three models learn from the same customers, but they work **separately**. No model uses the answer of another one. We included both types to see if a neural network could beat the trees on this data.
 
 ## Watch the models make a prediction
 
-Both animations show the same real customer, **C1623**. This customer spent little time on calls, had 18 call failures and never complained. Will this person leave?
+The three animations show the same real customer, **C1623**. This customer spent little time on calls, had 18 call failures and never complained. Will this person leave?
 
 ### Random Forest: many trees vote
 
@@ -34,11 +67,31 @@ XGBoost also uses trees, but they work as a team, one after another. It starts w
 
 **How to watch it:** red bars increase the risk, and blue bars reduce it. This customer starts at 15.5% and, after **300 trees**, ends at **80.8%**.
 
-**What really happened?** The customer left. Both tree models raised an alert.
+### Neural network (MLP): signals pass through layers
 
-### The third model: a neural network
+An **MLP** (multilayer perceptron) is a simple type of neural network. Its small parts are called **neurons**. Each neuron does an easy calculation:
 
-The **MLP** (multilayer perceptron) is a simple type of neural network. It mixes the nine facts about a customer through layers of small calculations. It has no trees, so it has no animation here. For customer C1623 it gave a risk of only 8.0%, so it missed this one. Good models can still disagree about one person.
+1. It multiplies each number it receives by a **weight**. The weight says how important that number is.
+2. It adds everything up.
+3. If the total is above zero, the neuron switches on and sends a signal. If not, it stays off.
+
+![Animation: nine facts about one customer pass through 64 neurons, then 32 neurons, then one final neuron. The risk ends at 8.0%.](showcase/visuals/mlp.gif)
+
+**How to watch it:** the nine facts enter on the left. A bright circle is a neuron with a strong signal, and an empty circle is off. At the end, red neurons increase the risk and blue neurons reduce it. The bar on the right ends at **8.0%**, below the alert line of 21.3%.
+
+**How did it learn the weights?** At first, the weights are random, so the answers are bad. The network compares its answers with what really happened and changes each weight a little. It went through all the training customers **376 times** before it stopped improving.
+
+### What really happened to this customer?
+
+The customer **left**.
+
+| Model | Predicted risk | Alert starts at | Alert? | Was it right? |
+| --- | ---: | ---: | --- | --- |
+| Random Forest | 58.3% | 24.2% | Yes | ✅ Yes |
+| XGBoost | 80.8% | 35.6% | Yes | ✅ Yes |
+| MLP | 8.0% | 21.3% | No | ❌ No |
+
+The neural network was wrong about this person, but one customer does not show which model is better. In the full test, it found 92 of the 102 customers who left.
 
 ## What we did, step by step
 
@@ -111,9 +164,11 @@ This table is called a **confusion matrix**. It counts every correct decision an
 
 ![Line chart: predicted risk compared with the real share of customers who left, in ten groups.](showcase/visuals/calibration.png)
 
-### So, which model is the best?
+### Is XGBoost really the best model?
 
-**There is no clear winner.** XGBoost had the best balance in the test and was the only model above 75% in both precision and recall. However, our rule was to choose the model with the validation group, and that rule selected the **MLP** (AP: Random Forest 0.852, XGBoost 0.871, MLP 0.881). We kept that decision, because choosing after the exam would not be fair. The differences between the models are small enough to be luck.
+**It was the best in this test, but only by a little.** XGBoost has the best value in every metric above except recall. The differences between the models are small enough to be luck.
+
+**The files say "selected model: MLP". Why?** Before the test, we had to choose one model using only the validation group. There, the neural network had the best AP score (Random Forest 0.852, XGBoost 0.871, MLP 0.881). Then XGBoost did better in the test. We did not change our choice, because choosing after the exam would not be fair.
 
 In real life, the choice depends on the cost of each mistake:
 

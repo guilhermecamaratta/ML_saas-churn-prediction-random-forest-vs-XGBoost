@@ -10,7 +10,9 @@ You have nine months of totals for a phone customer: calls, messages, failures, 
 
 **XGBoost** builds trees in sequence. Each one nudges the current estimate up or down. The same customer started at 15.5% and reached 80.8% after 300 trees. [Every step](showcase/visuals/customer_trace.json)
 
-**The MLP** is a neural network for tables. It combines the nine inputs through layers of small units. Inputs have very different sizes (seconds reach thousands, complaints are 0 or 1), so they are standardized first. The averages used for that come only from training customers. The MLP gave this customer 8.0%: models with similar overall scores can disagree on one person. This customer did leave.
+**The MLP** is the only neural network of the three. Random Forest and XGBoost are groups of decision trees. The MLP asks no questions; it passes numbers through layers. [Watch it](showcase/visuals/mlp.gif)
+
+It is a neural network for tables. It combines the nine inputs through layers of small units. Inputs have very different sizes (seconds reach thousands, complaints are 0 or 1), so they are standardized first. The averages used for that come only from training customers. The MLP gave this customer 8.0%: models with similar overall scores can disagree on one person. This customer did leave.
 
 ## 3. Three groups of customers
 

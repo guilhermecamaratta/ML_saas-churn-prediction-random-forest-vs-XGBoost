@@ -45,30 +45,44 @@ def finish(fig, ax, xlabel, ylabel, legend, path):
 
 
 def model_comparison_plot(metrics, path, goal=.75):
-    """Precision and recall side by side. The title and the highlight follow the results."""
+    """Precision and recall of every model. The title and the highlight follow the results."""
     scores = {name: metrics["models"][key]["test"] for key, name in MODEL_NAMES.items()}
+    best = max(scores, key=lambda name: scores[name]["f1"])
     above = [name for name, test in scores.items() if min(test["precision"], test["recall"]) >= goal]
-    title = (f"Only {above[0]} is above {goal:.0%} in both precision and recall" if len(above) == 1
-             else f"{len(above)} of {len(scores)} models are above {goal:.0%} in both precision and recall")
-    fig, ax = dark_axes(title)
+    reason = "It has the highest F1 score, which combines precision and recall."
+    if above == [best]:
+        reason = f"It is the only model above {goal:.0%} in both, and it has the highest F1 score (precision and recall combined)."
+    fig, ax = dark_axes(" ")
+    fig.set_size_inches(10, 6.2)
+    ax.set_title(f"{best} performed best in this test", loc="left", color=INK, weight="bold", size=19, pad=34)
+    ax.text(0, 1.035, reason, transform=ax.transAxes, color=MUTED, size=11.5)
     ax.grid(axis="x", visible=False)
     for i, (name, test) in enumerate(scores.items()):
-        if name in above:
-            ax.add_patch(FancyBboxPatch((i - .42, .01), .84, 1.12, boxstyle="round,pad=0,rounding_size=.03",
-                                        fc=PANEL, ec=MUTED, lw=1.2, zorder=0))
-            ax.text(i, 1.07, f"Both above {goal:.0%}", color=INK, size=12, weight="bold", ha="center", va="center")
-        for shift, key, color in ((-.17, "precision", "#338ced"), (.17, "recall", "#c98500")):
-            ax.bar(i + shift, test[key], .32, color=color, zorder=2)
-            ax.text(i + shift, test[key] + .015, f"{test[key]:.1%}", color=INK, size=15, weight="bold", ha="center")
-            ax.text(i + shift, .04, key.title(), color=BG, size=11.5, weight="bold", ha="center", zorder=3)
+        chosen = name == best
+        if chosen:
+            ax.add_patch(FancyBboxPatch((i - .44, .01), .88, 1.13, boxstyle="round,pad=0,rounding_size=.03",
+                                        fc=PANEL, ec=INK, lw=1.8, zorder=0))
+            ax.text(i, 1.075, "★ Best balance", color=INK, size=14, weight="bold", ha="center", va="center")
+        for shift, key, color in ((-.18, "precision", "#338ced"), (.18, "recall", "#c98500")):
+            top = test[key] == max(other[key] for other in scores.values())
+            fill = np.array(mix(color, 1 if chosen else .5, BG)) / 255  # The other models step back.
+            ax.bar(i + shift, test[key], .34, color=fill, zorder=2)
+            # A value goes inside its bar when the space above belongs to the goal line.
+            inside = goal - .1 < test[key] < goal + .03
+            ax.text(i + shift, test[key] + (-.025 if inside else .012), f"{test[key]:.1%}", size=17, weight="bold",
+                    color=BG if inside and chosen else INK, ha="center", va="top" if inside else "bottom", zorder=3)
+            if top:
+                ax.text(i + shift, test[key] + (.015 if inside else .1), "highest", color=INK, size=11, ha="center")
+            ax.text(i + shift, .035, key.title(), color=BG if chosen else INK, size=12.5, weight="bold", ha="center", zorder=3)
     ax.axhline(goal, color=INK, ls=(0, (4, 4)), lw=1.3, zorder=2.5)
-    ax.text(2.48, goal + .012, f"{goal:.0%}", color=INK, size=11, ha="right")
-    ax.set(xlim=(-.5, 2.5), ylim=(0, 1.15), yticks=[0, .25, .5, .75, 1])
+    ax.text(2.49, goal + .012, f"{goal:.0%}", color=INK, size=11, ha="right")
+    ax.set(xlim=(-.5, 2.5), ylim=(0, 1.16), yticks=[0, .25, .5, .75, 1])
     ax.xaxis.set_major_formatter(plt.NullFormatter())
-    ax.set_xticks(range(len(scores)), scores, size=13, color=INK, weight="bold")
-    test = next(iter(scores.values()))
-    fig.supxlabel(f"{test['rows']} test customers, {test['events']} of whom left. Precision: how many alerts were right. "
-                  "Recall: how many leavers were found.", color=MUTED, size=10.5)
+    ax.set_xticks(range(len(scores)), [f"{name}\nF1 score: {test['f1']:.3f}" for name, test in scores.items()],
+                  size=13, color=INK, weight="bold", linespacing=1.5)
+    test = scores[best]
+    fig.supxlabel(f"{test['rows']} test customers, {test['events']} of whom left. Precision: how many alerts were right. Recall: how many leavers were found.\n"
+                  "The differences are small, so another group of customers could change the order.", color=MUTED, size=10.5, linespacing=1.5)
     fig.savefig(path, dpi=150, facecolor=BG)
     plt.close(fig)
 

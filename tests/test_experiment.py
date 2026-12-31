@@ -14,6 +14,7 @@ import models
 from data import clean, split
 from evaluation import bootstrap, choose_threshold, metrics
 from models import make_model
+from network_animation import places, trace_network
 from score_customers import score
 from settings import FEATURES, ROOT, TARGET
 from train import predict, train
@@ -103,7 +104,11 @@ class ExperimentRules(unittest.TestCase):
             scores = score(run, raw)
             self.assertTrue(scores.churn_risk.is_monotonic_decreasing)
             row = saved.iloc[[0]]
-            for key, trace in trace_models(joblib.load(run / "models" / "fitted.joblib"), row).items():
+            bundles = joblib.load(run / "models" / "fitted.joblib")
+            network = trace_network(bundles["models"]["mlp"], row)
+            self.assertAlmostEqual(network["running_risks"][-1], row.mlp_risk.iloc[0], places=8)
+            self.assertEqual([len(column) for column in places(network)], [len(FEATURES), 8])
+            for key, trace in trace_models(bundles, row).items():
                 self.assertAlmostEqual(trace["risk"], row[f"{key}_risk"].iloc[0], places=6)
                 self.assertAlmostEqual(trace["prefix_risks"][-1], trace["risk"], places=5)
                 for path, layout in zip(trace["paths"], trace["layouts"]):

@@ -36,7 +36,7 @@ button:disabled{opacity:.45}nav span{min-width:110px}
 <figure><img src="visuals/precision_recall.png" alt="Test precision against recall for the three models, with the chosen cutoffs marked and the churn rate as a baseline."></figure>
 <figure><img src="visuals/calibration.png" alt="Average predicted risk against the observed churn rate in ten groups of test customers."></figure>
 <p>The file has no dates per customer, so these results do not show how the models would do in future months.</p>
-<p class="links"><a href="visuals/random_forest.gif">Watch Random Forest average its trees</a><a href="visuals/xgboost.gif">Watch XGBoost add up its trees</a></p></section>
+<p class="links"><a href="visuals/random_forest.gif">Watch Random Forest average its trees</a><a href="visuals/xgboost.gif">Watch XGBoost add up its trees</a><a href="visuals/mlp.gif">Watch the neural network pass its signals</a></p></section>
 <section><h2>Test customers, highest risk first</h2><p>Order and alerts follow the selected model. The last column is what really happened.</p>
 <div class="filters"><label>Customer<input id="search" placeholder="Search customers" type="search"></label>
 <label>Alert<select id="status"><option value="all">All customers</option><option value="yes">Flagged</option><option value="no">Not flagged</option></select></label></div>

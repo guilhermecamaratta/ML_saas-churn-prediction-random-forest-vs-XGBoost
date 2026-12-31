@@ -1,4 +1,4 @@
-"""Build a local HTML dashboard, test plots and illustrated walkthroughs of the two tree models."""
+"""Build a local HTML dashboard, test plots and an illustrated walkthrough of each model."""
 import argparse
 import json
 from html import escape
@@ -7,6 +7,7 @@ from pathlib import Path
 import joblib
 import pandas as pd
 
+from network_animation import draw_network, trace_network
 from settings import DEFAULT_RUN, MODEL_NAMES, ROOT, TARGET
 from tree_traces import trace_models
 from visuals import calibration_plot, draw_animation, model_comparison_plot, precision_recall_plot
@@ -80,10 +81,15 @@ def build_report(run):
     # Follow a customer the forest is unsure about, so its trees disagree. The outcome plays no part.
     row = predictions.loc[[(predictions.random_forest_risk - .6).abs().idxmin()]]
     customer = row.customer_id.iloc[0]
-    traces = trace_models(joblib.load(run / "models" / "fitted.joblib"), row)
+    saved = joblib.load(run / "models" / "fitted.joblib")
+    traces = trace_models(saved, row)
     for key, trace in traces.items():
         draw_animation(key, trace, customer, visuals)
         del trace["layouts"]  # Only the drawing needs the tree shapes.
+    network = trace_network(saved["models"]["mlp"], row)
+    draw_network(network, customer, bool(row[TARGET].iloc[0]), visuals)
+    del network["links"]  # Thousands of products that only the drawing needs.
+    traces["mlp"] = network
     (visuals / "customer_trace.json").write_text(
         json.dumps({"customer_id": customer, "models": traces}, indent=2), encoding="utf-8")
     render_dashboard(results, summary, predictions)
