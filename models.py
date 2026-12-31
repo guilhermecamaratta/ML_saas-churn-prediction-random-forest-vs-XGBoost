@@ -1,21 +1,37 @@
-"""The two candidates use the same features, target and chronological splits."""
+"""Three model families and the small set of settings that validation chooses from."""
+import warnings
+
 from sklearn.ensemble import RandomForestClassifier
+from sklearn.exceptions import ConvergenceWarning
+from sklearn.model_selection import ParameterGrid
+from sklearn.neural_network import MLPClassifier
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
 from xgboost import XGBClassifier
 
+# max_iter is one of the choices: stopping early is a form of regularization, not a failure.
+warnings.filterwarnings("ignore", category=ConvergenceWarning)
 
-def make_models(seed, jobs):
-    # Bagging: each tree learns from its own bootstrap sample. A random subset
-    # of features is considered at each split. Averaging the fitted trees' leaf
-    # probabilities reduces sensitivity to the particular rows in one sample.
-    forest = RandomForestClassifier(n_estimators=120, max_depth=12, min_samples_leaf=45,
-                                    max_features="sqrt", max_samples=0.75, bootstrap=True,
-                                    random_state=seed, n_jobs=jobs)
-    # Boosting: each new tree learns an adjustment to the previous ensemble's
-    # log-odds. The learning rate shrinks each adjustment. Histogram splits
-    # keep fitting practical on a CPU. Every tree sees all rows: XGBoost's row subsampling
-    # depends on the number of threads, so it would change the model between machines. Both models learn at the observed class mix.
-    boosted = XGBClassifier(n_estimators=160, max_depth=4, learning_rate=0.055,
-                            min_child_weight=10, colsample_bytree=0.85,
-                            objective="binary:logistic", eval_metric="logloss",
-                            tree_method="hist", device="cpu", random_state=seed, n_jobs=jobs)
-    return {"random_forest": forest, "xgboost": boosted}
+GRIDS = {
+    "random_forest": {"max_depth": [6, 12, None], "min_samples_leaf": [1, 3, 10], "max_features": [3, 6]},
+    "xgboost": {"max_depth": [3, 5], "n_estimators": [100, 300], "learning_rate": [0.05, 0.1],
+                "min_child_weight": [1, 5]},
+    "mlp": {"hidden_layer_sizes": [(32,), (64, 32)], "alpha": [1e-4, 1e-2, 1.0], "max_iter": [150, 500]},
+}
+
+
+def candidates(key):
+    return list(ParameterGrid(GRIDS[key]))
+
+
+def make_model(key, options, seed, jobs):
+    if key == "random_forest":
+        # Many trees on bootstrap samples; their leaf probabilities are averaged.
+        return RandomForestClassifier(n_estimators=120, random_state=seed, n_jobs=jobs, **options)
+    if key == "xgboost":
+        # Trees are added in sequence, each adjusting the previous log-odds.
+        return XGBClassifier(objective="binary:logistic", eval_metric="logloss", tree_method="hist",
+                             colsample_bytree=0.85, device="cpu", random_state=seed, n_jobs=jobs, **options)
+    # A multilayer perceptron takes the nine tabular inputs directly. Its scaler lives in the
+    # pipeline, so fitting on the training rows is the only time means and deviations are learned.
+    return make_pipeline(StandardScaler(), MLPClassifier(random_state=seed, **options))

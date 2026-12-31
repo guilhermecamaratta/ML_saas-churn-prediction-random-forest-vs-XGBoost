@@ -1,11 +1,9 @@
-"""Trace both fitted ensembles on one account and check the arithmetic against each library."""
+"""Trace both fitted ensembles on one customer and check the arithmetic against each library."""
 import json
 
 import numpy as np
 import xgboost as xgb
 from scipy.special import expit, logit
-
-from evaluation import calibrate
 
 DRAWN_DEPTH = 4  # Levels of decisions shown in the animations.
 
@@ -63,7 +61,8 @@ def boosted_walk(tree, row):
 
 def trace_models(saved, row):
     traces = {}
-    for key, bundle in saved["models"].items():
+    for key in ("random_forest", "xgboost"):  # The neural network has no trees to follow.
+        bundle = saved["models"][key]
         model = bundle["estimator"]
         x = row[bundle["features"]]
         paths, values, layouts = [], [], []
@@ -94,6 +93,5 @@ def trace_models(saved, row):
         expected = float(model.predict_proba(x)[0, 1])
         np.testing.assert_allclose(prefix[-1], expected, atol=2e-6)
         traces[key] = {"trees": len(values), "base_log_odds": base, "tree_outputs": values,
-                       "prefix_risks": prefix.tolist(), "paths": paths, "layouts": layouts, "raw_risk": expected,
-                       "calibrated_risk": float(calibrate(bundle["calibrator"], [expected])[0])}
+                       "prefix_risks": prefix.tolist(), "paths": paths, "layouts": layouts, "risk": expected}
     return traces

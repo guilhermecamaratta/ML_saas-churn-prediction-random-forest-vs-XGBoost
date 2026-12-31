@@ -1,102 +1,149 @@
-# SaaS Churn Lab · Random Forest and XGBoost
+# Can we predict which customers will leave?
 
-Can 90 days of product activity reveal which SaaS accounts will cancel in the next 30 days? This Python project follows **120,000 synthetic subscriptions** through one year. Two tree ensembles see the same accounts, features and dates. The experiment selects a model on validation data, evaluates it on later dates and produces a ranked list of **70,384 active accounts** on December 31, 2025.
+When a customer leaves a company, we call it **churn**. If a company knows who may leave, it can try to help those customers before it is too late.
 
-**Find the prediction.** Open [score_accounts.py](score_accounts.py) and look for `predict_proba`. Open the [prediction CSV sample](showcase/current_predictions_sample.csv) and look for `churn_risk_30d`. For account **A085523**, Random Forest estimated **20.16%**, XGBoost estimated **34.61%**, and the selected model was **XGBoost**. Each probability refers to the next 30 days from its reference date.
+In this project, three machine learning models try to predict churn with **real data from 3,150 customers of a phone company in Iran**. In this data, 495 customers left. The models look at how each person used the phone during **months 1 to 9**. Then they predict who will have left by the **end of month 12**.
 
-[Step-by-step learning guide](LEARNING_GUIDE.md) · [Data dictionary](DATA_DICTIONARY.md) · [Full current scores, compressed CSV](showcase/current_predictions.csv.gz) · [Full test predictions and outcomes, compressed CSV](showcase/test_predictions.csv.gz)
+**The result in one sentence:** in the final test, XGBoost found **85 of the 102 customers who left** (recall of 83.3%), and **85 of its 113 alerts were right** (precision of 75.2%).
 
-## Follow one account through the trees
+**On this page:** [Watch the models](#watch-the-models-make-a-prediction) · [What we did](#what-we-did-step-by-step) · [Results](#results-on-the-test-customers) · [Can we trust it?](#can-we-trust-these-numbers) · [Run it](#run-it-yourself)
 
-### Random Forest averages 120 estimates
+## Watch the models make a prediction
 
-Each tree routes the account through questions about its activity and subscription. At a leaf, the tree estimates risk from the share of churn among its training observations. The forest averages those estimates. In the animation, the left panel draws the top levels of each fitted tree and lights the account's path. The right panel adds one dot per tree, brighter for a higher leaf churn rate, and plots the running average.
+Both animations show the same real customer, **C1623**. This customer spent little time on calls, had 18 call failures and never complained. Will this person leave?
 
-![A fitted Random Forest scoring account A085523. The lit path changes from tree to tree while 120 leaf churn rates settle into an average of 20.4%.](showcase/visuals/random_forest.gif)
+### Random Forest: many trees vote
 
-[Static Random Forest frame](showcase/visuals/random_forest.png) · [Implementation with scikit-learn](models.py)
+A **decision tree** is a list of simple questions, such as "Did this customer use the phone for more than 2,686 seconds?". Each answer leads to the next question, and the last step gives a risk.
 
-### XGBoost adds 160 adjustments
+One tree can easily be wrong. Random Forest asks **120 different trees** and takes the average.
 
-XGBoost begins with a common starting risk. Each tree adds a signed adjustment to the accumulated log-odds. Red bars raise the risk and blue bars lower it. The curve shows the sum converted to a probability after each tree. Both animations finish with the raw ensemble output and the calibrated risk that appears in the CSV.
+![Animation: 120 decision trees look at one customer, and the average risk becomes 58.3%.](showcase/visuals/random_forest.gif)
 
-![A fitted XGBoost model scoring the same account. Its probability climbs from about 5% to 36.4% as 160 trees adjust the log-odds.](showcase/visuals/xgboost.gif)
+**How to watch it:** on the left, the bright path shows the answers for this customer. On the right, each dot is one tree, and a bright dot means high risk. The line shows the average, which ends at **58.3%**.
 
-[Static XGBoost frame](showcase/visuals/xgboost.png) · [Numerical trace of both ensembles](showcase/visuals/account_trace.json)
+### XGBoost: each tree corrects the last result
 
-## What the comparison found
+XGBoost also uses trees, but they work as a team, one after another. It starts with the same risk for everyone. Then each new tree moves the risk a little up or down.
 
-The models were tested on the same **149,429 account snapshots**. Each snapshot is one account on one date. In **5,599** of them (3.75%), the subscription ended within the next 30 days. An alert means the model's risk estimate reached its cutoff.
+![Animation: 300 small trees change the risk of the same customer from 15.5% to 80.8%.](showcase/visuals/xgboost.gif)
 
-### Classification: who will cancel in 30 days?
+**How to watch it:** red bars increase the risk, and blue bars reduce it. This customer starts at 15.5% and, after **300 trees**, ends at **80.8%**.
 
-| Test metric or setting | Random Forest | XGBoost | How to read it |
+**What really happened?** The customer left. Both tree models raised an alert.
+
+### The third model: a neural network
+
+The **MLP** (multilayer perceptron) is a simple type of neural network. It mixes the nine facts about a customer through layers of small calculations. It has no trees, so it has no animation here. For customer C1623 it gave a risk of only 8.0%, so it missed this one. Good models can still disagree about one person.
+
+## What we did, step by step
+
+**1. We chose nine facts about each customer.** They are call failures, complaints, months as a customer, charge level, seconds of calls, number of calls, number of text messages, number of different people called, and type of plan. The [data dictionary](DATA_DICTIONARY.md) explains each one.
+
+**2. We divided the customers into three groups.** It works like school: you study, you practise, and then you take an exam with new questions.
+
+| Group | Customers | Left | Why we need it |
 | --- | ---: | ---: | --- |
-| Precision | 11.03% | 11.87% | Of the accounts we flagged, how many cancelled within 30 days? Higher means fewer false alarms per alert. |
-| Recall (sensitivity) | 30.72% | 25.52% | Of the accounts that actually cancelled, how many did we flag? Higher means fewer missed cancellations. |
-| F1 score | 0.1623 | 0.1621 | The harmonic mean of precision and recall gives one score from 0 to 1. A low value for either pulls the score down. Higher is better. |
-| Specificity | 90.35% | 92.63% | Of the accounts that stayed, how many did we correctly leave off the alert list? Higher is better. |
-| Accuracy | 88.12% | 90.11% | How often was the alert or no-alert decision correct, counting renewals as well as cancellations? Higher is better. |
-| Average precision (AP) | 0.0942 | 0.0952 | As we move down the risk list and find more cancellations, how precise are the alerts along the way? Higher means better prioritization across cutoffs. |
-| PR-AUC (trapezoidal) | 0.0941 | 0.0950 | Area under the precision–recall curve, joining adjacent points with straight lines. It shows how well alerts concentrate rare cancellations as the cutoff changes. Higher is better. AP above uses steps instead. |
-| ROC-AUC | 0.7198 | 0.7246 | Pick one account that cancelled and one that stayed. How often did the model rank the cancellation higher? A tie counts as half. A random ranking scores 0.5. |
-| Brier score | 0.03509 | 0.03507 | How close were the predicted probabilities to the actual outcomes, coded as 1 for churn and 0 for staying? It averages the squared errors. Lower is better. |
-| Log loss | 0.14846 | 0.14797 | How much probability did the model give the outcome that actually happened? Confident mistakes cost the most. Lower is better. |
-| Calibration gap (ECE, 10 groups) | 0.33% | 0.28% | Group accounts by predicted risk. In each group, compare the average forecast with the share that cancelled. Average the absolute gaps, weighted by group size. Closer to zero is better; 1% means a one-percentage-point gap on average. |
-| Alert cutoff | 8.58% | 9.65% | The minimum predicted risk that triggers an alert. Each model's cutoff was chosen on validation data to maximize F1. |
+| **Train** | 1,886 | 293 | The models learn from these customers. |
+| **Validation** | 621 | 100 | We compare settings and choose the alert cutoffs. |
+| **Test** | 643 | 102 | The final exam. We use it only once, at the end. |
 
-### Confusion matrix: what happened after each alert decision?
+Some customers have exactly the same nine values. We always kept them in the same group. If not, the model could see a "copy" of an exam question while studying.
 
-| Outcome | Random Forest | XGBoost | How to read it |
-| --- | ---: | ---: | --- |
-| True positives (TP) | 1,720 | 1,429 | Alert sent; the subscription cancelled within 30 days. |
-| False positives (FP) | 13,880 | 10,607 | Alert sent; the subscription stayed active through the next 30 days. |
-| False negatives (FN) | 3,879 | 4,170 | No alert; the subscription cancelled. These are missed cancellations. |
-| True negatives (TN) | 129,950 | 133,223 | No alert; the subscription stayed active through the next 30 days. |
+**3. We tried different settings for each model.** We used only the validation group to choose the best ones.
 
-**Which alerts would a retention team get?** Random Forest caught **1,720** cancellations and raised **13,880** false alarms. XGBoost caught **1,429** and raised **10,607** false alarms. At these cutoffs, Random Forest found 291 more cancellations at the cost of 3,273 additional false alarms. Accuracy alone hides that trade-off: simply predicting renewal every time would score **96.25% accuracy** and miss all 5,599 cancellations.
+**4. We chose when to raise an alert.** Each model gives a risk from 0% to 100%. The **cutoff** is the point where the risk becomes an alert. We chose the cutoff with the best F1 score on the validation group.
 
-**The two models are practically tied.** Validation average precision selected XGBoost (0.1092) over Random Forest (0.1074). On the later test dates its lead was only **0.0009**, with a 95% bootstrap interval from **−0.0009 to +0.0026**. That interval includes zero, so this test does not show that either model ranks accounts better. The bootstrap resamples whole accounts because the same account can appear on both test dates.
+**5. We used the test group at the end.** We did not change any choice after we saw the test results.
 
-### Ranking: which accounts should the team review first?
+## Results on the test customers
 
-Each test date is a separate list of active accounts, sorted by predicted risk. The review budget is 100 accounts per date. Scores give each date equal weight; ties are broken by account ID. Higher is better for all five measures. Here MRR means mean reciprocal rank.
+The test group has **643 customers**, and **102 of them left**.
 
-| Ranking metric | Random Forest | XGBoost | How to read it |
-| --- | ---: | ---: | --- |
-| Precision@100 | 22.00% | 19.00% | Of the first 100 accounts reviewed, what share cancelled? |
-| Recall@100 | 0.79% | 0.68% | Of all accounts that cancelled that month, what share did those first 100 reviews find? |
-| MAP@100 | 0.0603 | 0.0470 | Rewards finding several cancellations early. At each hit in the first 100, count the fraction of reviews so far that were hits. Sum those fractions and divide by the most hits possible in 100 reviews, then average across dates. |
-| NDCG@100 | 0.2205 | 0.2004 | Gives more credit for a cancellation near the top. A score of 1 means the first 100 are ordered as well as possible given the actual outcomes. |
-| MRR (mean reciprocal rank) | 0.2500 | 0.5625 | How soon does the first cancellation appear in the full list? First place earns 1, second earns 1/2, third earns 1/3. Average those scores across dates. |
+### The three most important numbers
 
-If the team had reviewed only XGBoost's highest-ranked 100 accounts on each test date, **17 and 21** of those accounts would subsequently have cancelled, about five times the average rate. The same review with Random Forest would have found 19 and 25. This comparison measures ranking on one simulated population. The effect of contacting customers would require a separate intervention study.
+| Metric | Random Forest | XGBoost | MLP | What it tells us |
+| --- | ---: | ---: | ---: | --- |
+| **Precision** | 67.9% | 75.2% | 68.1% | When the model raises an alert, how often is it right? |
+| **Recall** | 93.1% | 83.3% | 90.2% | Of all the customers who left, how many did the model find? |
+| **F1 score** | 0.785 | 0.791 | 0.776 | One number that combines precision and recall. It is high only when both are high. The maximum is 1. |
 
-![Test precision-recall curves for Random Forest and XGBoost with the observed churn rate as a dashed baseline. The curves almost overlap.](showcase/visuals/precision_recall.png)
+**An example with XGBoost:**
 
-### Can the probabilities be trusted?
+- It raised 113 alerts, and 85 were right. 85 ÷ 113 = **75.2% precision**.
+- 102 customers left, and it found 85 of them. 85 ÷ 102 = **83.3% recall**.
 
-Each point below groups one tenth of the test rows by predicted risk. Most groups sit close to the diagonal. The highest-risk tenth is overestimated: XGBoost predicted **12.7%** on average and **11.2%** cancelled. Cancellation in this simulation is largely random even when the risk is known, so individual outcomes remain hard to predict. XGBoost's Brier score was **0.0351**, only slightly better than the **0.0361** from always predicting the test churn rate.
+**Precision and recall usually pull in opposite directions.** With more alerts, you find more customers who will leave, but you also make more mistakes. Random Forest shows this well: it found more customers (95), but it also made more false alarms (45).
 
-![Average predicted risk against observed cancellation rate in ten groups of test rows. Both models follow the diagonal and overestimate the highest-risk group.](showcase/visuals/calibration.png)
+### What happened to each group of customers?
 
-[Metrics, bootstrap interval, calibration groups and precision at 100](showcase/metrics.json) · [Test rows with observed outcomes](showcase/test_predictions_sample.csv)
+This table is called a **confusion matrix**. It counts every correct decision and every mistake.
 
-### Regression: how large or how soon?
+| What happened | Random Forest | XGBoost | MLP |
+| --- | ---: | ---: | ---: |
+| ✅ Alert, and the customer left (true positive) | 95 | 85 | 92 |
+| ⚠️ Alert, but the customer stayed (false positive) | 45 | 28 | 43 |
+| ❌ No alert, but the customer left (false negative) | 7 | 17 | 10 |
+| ✅ No alert, and the customer stayed (true negative) | 496 | 513 | 498 |
 
-Both models predict the probability of cancellation within 30 days. Neither produces a dollar amount for lost monthly recurring revenue or a forecast of days until cancellation. N/A means there is no continuous prediction to compare with an observed amount or duration. The dollar examples below illustrate the units.
+### Other metrics
 
-| Regression metric | Random Forest | XGBoost | How to read it |
-| --- | ---: | ---: | --- |
-| MAE (mean absolute error) | N/A | N/A | Average size of a miss in the target's units. A $20 MAE for lost revenue means predictions were off by $20 on average. Lower is better. |
-| MSE (mean squared error) | N/A | N/A | Square each miss before averaging. A miss of $20 costs four times as much as a miss of $10. For revenue the result is in squared dollars. Lower is better. |
-| RMSE (root mean squared error) | N/A | N/A | Take the square root of MSE to return to dollars or days. Large misses still carry extra weight. Lower is better. |
-| MAPE (mean absolute percentage error) | N/A | N/A | Average the absolute miss as a percentage of the actual amount. A zero actual value makes the percentage undefined, and a near-zero value can dominate the result. Lower is better. |
-| R² (coefficient of determination) | N/A | N/A | How much variation does the forecast explain? 1 is perfect, 0 matches always predicting the mean, and a negative score is worse than that baseline. |
+| Metric | Random Forest | XGBoost | MLP | What it tells us |
+| --- | ---: | ---: | ---: | --- |
+| **Accuracy** | 91.9% | 93.0% | 91.8% | How many decisions were right in total? Be careful: saying "everybody stays" gives 84.1% and finds nobody. **Higher is better.** |
+| **AP (area under the precision–recall curve)** | 0.846 | 0.878 | 0.870 | Put customers in order, from highest to lowest risk. Are the ones who left near the top? A random order gives about 0.16, and a perfect order gives 1. **Higher is better.** |
+| **ROC AUC** | 0.967 | 0.974 | 0.972 | Take one customer who left and one who stayed. How often does the model give a higher risk to the one who left? 0.5 is like flipping a coin, and 1 is perfect. **Higher is better.** |
+| **Log loss** | 0.161 | 0.146 | 0.156 | Are the probabilities good? A model that is very sure and wrong gets a big penalty. **Lower is better.** |
+| **Brier score** | 0.051 | 0.048 | 0.049 | How far is each probability from what happened (1 = left, 0 = stayed)? Giving everyone the average risk scores 0.133. **Lower is better.** |
+| **Alert cutoff** | 24.2% | 35.6% | 21.3% | The model raises an alert when the risk is at or above this value. We chose it with the validation group. |
 
-## Run it
+### The results in two charts
 
-The reference run used Python 3.12 on a CPU. From the repository directory, use these commands on Windows. The environment stays inside the project folder.
+**Chart 1: precision and recall together.** Each line shows what happens when we change the cutoff. A line closer to the top right corner is better. The dots show the cutoffs we chose.
+
+![Line chart: precision and recall of the three models. The lines are close to each other.](showcase/visuals/precision_recall.png)
+
+**Chart 2: can we believe the percentages?** If a model says "50% risk" for a group, about half of that group should leave. Points near the dashed line are good.
+
+![Line chart: predicted risk compared with the real share of customers who left, in ten groups.](showcase/visuals/calibration.png)
+
+### So, which model is the best?
+
+**There is no clear winner.** XGBoost had the best balance in the test and was the only model above 75% in both precision and recall. However, our rule was to choose the model with the validation group, and that rule selected the **MLP** (AP: Random Forest 0.852, XGBoost 0.871, MLP 0.881). We kept that decision, because choosing after the exam would not be fair. The differences between the models are small enough to be luck.
+
+In real life, the choice depends on the cost of each mistake:
+
+- If losing a customer is very expensive, prefer **high recall**.
+- If each contact is expensive, prefer **high precision**.
+
+## Can we trust these numbers?
+
+**The test is small.** Only 102 test customers left, so a few people can change the result. These are the likely ranges (95% intervals):
+
+| Model | Precision | Recall |
+| --- | ---: | ---: |
+| Random Forest | 61% to 76% | 88% to 98% |
+| XGBoost | 67% to 87% | 75% to 91% |
+| MLP | 61% to 76% | 83% to 95% |
+
+**We repeated everything 20 times.** Each time, we divided the customers in a different way. The average results stayed above 75%, but not every single try did:
+
+| Model | Precision (mean of 20) | Recall (mean of 20) | Tries with both at 75% or more |
+| --- | ---: | ---: | ---: |
+| Random Forest | 76.8% | 84.7% | 12 of 20 |
+| XGBoost | 82.0% | 80.6% | 14 of 20 |
+| MLP | 79.4% | 84.0% | 14 of 20 |
+
+**There are also things this project cannot tell us:**
+
+- **Will it work in future months?** We do not know. The file has no dates for each customer, so we could not train on the past and test on later months.
+- **Will it work for another company?** We do not know. All the data comes from one phone company.
+- **Is the test a little easy?** Maybe. Identical customers stayed in the same group, but very similar customers can be in different groups.
+- **Why do customers leave?** The models find patterns, not causes. They also cannot say if a call or a discount would make someone stay.
+
+## Run it yourself
+
+You need Python 3.12. On Windows, run these commands in the project folder:
 
 ```powershell
 py -3.12 -m venv .venv
@@ -104,24 +151,37 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe run.py
 ```
 
-On macOS or Linux, use `python3.12 -m venv .venv`, then `.venv/bin/python -m pip install -r requirements.txt` and `.venv/bin/python run.py`. With uv, `uv venv --python 3.12` and `uv pip install -r requirements.txt` also work.
+On macOS or Linux, use `python3.12 -m venv .venv` and then `.venv/bin/python` in the other commands.
 
-For a smaller learning run, use `python run.py --accounts 3000 --jobs 2 --run-dir runs/quick` from the activated environment. Changing the population or seed changes the results. The number of CPU workers does not. A run writes to the chosen folder, replacing its generated files.
+The program downloads the data, trains the models and creates the charts. Then open `runs/iranian_churn/results/dashboard.html` in your browser to see each test customer. You can also download this project and open [showcase/dashboard.html](showcase/dashboard.html) without running anything.
 
-Open **`runs/reference/results/dashboard.html`** in your browser. The dashboard compares the models and lets you search the 300 highest-ranked accounts. The full list is in **`runs/reference/results/current_predictions.csv`**. You can also clone or download this repository and open [showcase/dashboard.html](showcase/dashboard.html) locally to explore the published run immediately.
-
-## Read the code in experiment order
-
-| File | What to look for |
+| Command (use the Python from `.venv`) | What it does |
 | --- | --- |
-| [run.py](run.py) and [settings.py](settings.py) | Follow the entry point and the calendar. |
-| [simulate.py](simulate.py) | See how activity, renewals and stochastic cancellations are generated. |
-| [features.py](features.py) | See exactly what is visible on each date and how future outcomes become labels. |
-| [models.py](models.py) | Compare `sklearn.ensemble.RandomForestClassifier` and `xgboost.XGBClassifier` side by side. |
-| [train.py](train.py) and [evaluation.py](evaluation.py) | Follow fitting, calibration, validation selection, held-out evaluation and the bootstrap comparison. |
-| [score_accounts.py](score_accounts.py) | Find the actual inference call and the exported risk column. |
-| [tree_traces.py](tree_traces.py) and [visuals.py](visuals.py) | Reconstruct the fitted leaves and watch their contributions accumulate. |
-| [report.py](report.py) and [dashboard.template.html](dashboard.template.html) | Follow the transformation from saved predictions to the dashboard. |
-| [publish_examples.py](publish_examples.py) | Rebuild the public samples and compressed full predictions from a completed run. |
+| `python stability.py` | Repeats the experiment 20 times with different groups. |
+| `python score_customers.py customers.csv scores.csv` | Predicts the risk of new customers. |
+| `python -m unittest discover -s tests -v` | Checks that the code follows the rules above. |
+| `python publish_examples.py` | Updates the `showcase` folder after `run.py` and `stability.py`. |
 
-After training, run `python score_accounts.py` to score again or `python report.py` to rebuild the visuals. Each command accepts `--run-dir`. Run `python -m unittest discover -s tests -v` for the boundary, billing-cycle, leakage, bootstrap, saved-model and tree-trace checks.
+## For technical readers
+
+- **Split:** about 60/20/20, stratified by churn and grouped by identical inputs, with seed 42. Every row is in [splits.csv](showcase/splits.csv).
+- **Selection:** highest validation AP for settings and model, highest validation F1 for the cutoff. The models are not refitted on validation. The grids are in [models.py](models.py).
+- **Normalization:** only the MLP needs it. The scaler learns from the training group only.
+- **Why an MLP:** the file has one row of totals per customer. There is no monthly sequence for a recurrent network.
+- **Intervals:** 1,000 bootstrap samples of customer profiles from the test group. The 95% interval for the MLP's AP lead includes zero against both tree models.
+- **Repeated splits:** seeds 42 to 61, with settings and cutoffs chosen again each time. The test groups overlap, so they are not independent.
+- **Unused columns:** Age Group, Age, Status and Customer Value.
+
+Settings chosen:
+
+- **Random Forest:** `max_depth=None`, `max_features=6`, `min_samples_leaf=1`
+- **XGBoost:** `learning_rate=0.05`, `max_depth=5`, `min_child_weight=1`, `n_estimators=300`
+- **MLP:** `alpha=0.01`, `hidden_layer_sizes=[64, 32]`, `max_iter=500`
+
+More files: [all metrics](showcase/metrics.json) · [test predictions](showcase/test_predictions.csv) · [learning guide](LEARNING_GUIDE.md) · [tree details for C1623](showcase/visuals/customer_trace.json)
+
+## Data source and license
+
+Iranian Churn [Dataset]. (2020). UCI Machine Learning Repository. https://doi.org/10.24432/C5JW3Z
+
+[Official page](https://archive.ics.uci.edu/dataset/563/iranian+churn+dataset) · [Download](https://archive.ics.uci.edu/static/public/563/iranian+churn+dataset.zip) · License: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We selected nine inputs, cleaned the column names, and added row IDs, groups and predictions.

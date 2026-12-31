@@ -1,127 +1,116 @@
-"""Small, deterministic checks for the boundaries that could change a forecast."""
+"""Small, deterministic checks for the rules that could change a result. No download needed."""
+import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
+import joblib
 import numpy as np
 import pandas as pd
+from sklearn.metrics import f1_score
 
-from sklearn.metrics import average_precision_score
-
-from evaluation import calibration_by_decile, compare_average_precision, outreach_by_date, weighted_average_precision
-from features import METADATA, churn_labels, snapshot
-from settings import CUTOFFS, DAYS, HORIZON
-from simulate import simulate
-from train import train
-from features import make_splits
-from score_accounts import score
+import models
+from data import clean, split
+from evaluation import bootstrap, choose_threshold, metrics
+from models import make_model
+from score_customers import score
+from settings import FEATURES, ROOT, TARGET
+from train import predict, train
 from tree_traces import DRAWN_DEPTH, trace_models
-import joblib
+
+SMALL = {"random_forest": {"max_depth": [4], "min_samples_leaf": [1, 5]},
+         "xgboost": {"max_depth": [3], "n_estimators": [20]},
+         "mlp": {"hidden_layer_sizes": [(8,)], "max_iter": [40]}}
 
 
-class ForecastRules(unittest.TestCase):
-    def test_outcome_boundaries(self):
-        np.testing.assert_array_equal(churn_labels(np.array([99, 100, 101, 130, 131, DAYS]), 100),
-                                      [0, 0, 1, 1, 0, 0])
+def sample(count=600, seed=1):
+    rng = np.random.default_rng(seed)
+    table = pd.DataFrame({name: rng.integers(0, 40, count) for name in FEATURES})
+    table["Complains"] = rng.integers(0, 2, count)
+    table[TARGET] = (table["Complains"] * 12 + rng.normal(0, 6, count) - table["Frequency of use"] * .3 > 4).astype(int)
+    table = pd.concat([table, table.iloc[:150]], ignore_index=True)  # Repeated customers.
+    return table.rename(columns={"Call Failure": "Call  Failure", "Charge Amount": "Charge  Amount"}).assign(Age=30)
 
-    def test_temporal_blocks_are_separated(self):
-        blocks = list(CUTOFFS.values())
-        for earlier, later in zip(blocks, blocks[1:]):
-            self.assertLess(max(earlier) + HORIZON, min(later))
-        self.assertLess(max(blocks[-1]) + HORIZON, DAYS)
 
-    def test_cancellations_follow_the_billing_cycle(self):
-        with tempfile.TemporaryDirectory() as folder:
-            accounts, daily, endings = simulate(Path(folder), 1000, 7)
-        ended = endings < DAYS
-        age = accounts.tenure_at_start_days.to_numpy() + endings
-        self.assertGreater(ended.sum(), 0)
-        self.assertTrue((age[ended] % 30 == 0).all())
-        days, positions = np.nonzero(daily["failed_payments"])
-        self.assertTrue(((accounts.tenure_at_start_days.to_numpy()[positions] + days) % 30 == 0).all())
-
-    def test_average_precision_bootstrap(self):
-        rng = np.random.default_rng(3)
-        labels, weights = rng.integers(0, 2, 400), rng.integers(0, 4, 400)
-        risk = np.round(rng.random(400) + 0.2 * labels, 1)  # Rounding creates tied scores.
-        self.assertAlmostEqual(weighted_average_precision(labels, risk)(weights),
-                               average_precision_score(labels, risk, sample_weight=weights), places=12)
-        rows = pd.DataFrame({"account_id": np.arange(400) // 2, "churn_30d": labels})
-        same = compare_average_precision(rows, risk, risk, 1, resamples=20)
-        self.assertEqual((same["difference"], same["ci_95"]), (0.0, [0.0, 0.0]))
-        better = compare_average_precision(rows, labels + 0.0, risk, 1, resamples=50)
-        self.assertGreater(better["ci_95"][0], 0)
-
-    def test_calibration_groups_cover_every_row(self):
-        risk = np.linspace(0, 1, 105)
-        groups = calibration_by_decile((risk > 0.5).astype(int), risk)
-        self.assertEqual(sum(g["rows"] for g in groups), 105)
-        self.assertEqual((groups[0]["churn_rate"], groups[-1]["churn_rate"]), (0.0, 1.0))
-
-    def test_outreach_budget_and_first_hit(self):
-        rows = pd.DataFrame({"account_id": ["B", "A", "C", "D", "A", "B", "A"],
-                             "reference_date": ["one"] * 4 + ["two"] * 2 + ["zero"],
-                             "churn_30d": [1, 0, 1, 1, 0, 1, 0]})
-        scores = [0.9, 0.9, 0.6, 0.3, 0.8, 0.2, 0.5]
-        first, second, empty = outreach_by_date(rows, scores, k=2)
-        # A and B tie on day one. ID breaks the tie, so the first hit is second.
-        self.assertEqual(first["precision"], 0.5)
-        self.assertAlmostEqual(first["recall"], 1 / 3)
-        self.assertEqual(first["ap_at_k"], 0.25)
-        self.assertAlmostEqual(first["ndcg_at_k"], 1 / (1 + np.log2(3)))
-        self.assertEqual(first["reciprocal_rank"], 0.5)
-        self.assertEqual(second["ap_at_k"], 0.5)  # Only one cancellation was possible.
-        self.assertEqual(empty["accounts"], 1)
-        self.assertEqual(empty["reciprocal_rank"], 0)
-        self.assertIsNone(empty["lift"])
-        # Reciprocal rank searches the whole list even if the first hit is beyond k.
-        self.assertEqual(outreach_by_date(rows, scores, k=1)[0]["reciprocal_rank"], 0.5)
-
-    def test_future_activity_cannot_change_features(self):
-        with tempfile.TemporaryDirectory() as folder:
-            accounts, daily, endings = simulate(Path(folder), 8, 5)
-        cutoff = 120
-        endings[:3] = [cutoff, cutoff + 1, DAYS]
-        for matrix in daily.values():
-            matrix.fill(0)
-        daily["sessions"][cutoff - 7, 1] = 3
-        first = snapshot(accounts, daily, endings, cutoff, labeled=True)
-        self.assertNotIn(accounts.account_id.iloc[0], first.account_id.to_numpy())
-        self.assertEqual(int(first.iloc[0].churn_30d), 1)
-        self.assertEqual(int(first.iloc[0].days_since_use_capped_90), 7)
-        self.assertEqual(int(first.iloc[0].sessions_weekly_change), -3)
-        self.assertEqual(int(first.iloc[1].days_since_use_capped_90), 90)
-        for matrix in daily.values():
-            matrix[cutoff + 1:] = 999
-        pd.testing.assert_frame_equal(first, snapshot(accounts, daily, endings, cutoff, labeled=True))
+class ExperimentRules(unittest.TestCase):
+    def test_headers_and_inputs(self):
+        rows = clean(sample())
+        self.assertEqual(list(rows.columns), ["customer_id", "profile_id", *FEATURES, TARGET])
+        self.assertEqual(len(FEATURES), 9)
+        broken = sample()
+        broken.loc[0, "Complains"] = np.nan
         with self.assertRaises(ValueError):
-            snapshot(accounts, daily, endings, DAYS - 1, labeled=True)
+            clean(broken)
 
-    def test_saved_scores_and_both_tree_traces(self):
-        with tempfile.TemporaryDirectory() as folder:
+    def test_identical_profiles_stay_together(self):
+        rows = clean(sample())
+        names = split(rows, 42)
+        self.assertEqual(set(names), {"train", "validation", "test"})
+        self.assertTrue((names.groupby(rows.groupby(FEATURES).ngroup()).nunique() == 1).all())
+        pd.testing.assert_series_equal(names, split(rows, 42))
+        self.assertFalse(names.equals(split(rows, 43)))
+
+    def test_published_split_is_leak_free(self):
+        saved = pd.read_csv(ROOT / "showcase" / "splits.csv")
+        self.assertEqual((len(saved), saved[TARGET].sum()), (3150, 495))
+        self.assertTrue((saved.groupby("profile_id").split.nunique() == 1).all())
+
+    def test_scaler_only_sees_training_rows(self):
+        rows = clean(sample())
+        part = rows[split(rows, 42) == "train"]
+        model = make_model("mlp", {"hidden_layer_sizes": (4,), "max_iter": 5}, 1, 1).fit(part[FEATURES], part[TARGET])
+        np.testing.assert_allclose(model[0].mean_, part[FEATURES].mean())
+        predict(model, rows)
+        np.testing.assert_allclose(model[0].mean_, part[FEATURES].mean())
+
+    def test_cutoff_and_metrics(self):
+        labels, risk = np.array([0, 0, 1, 1, 0, 1]), np.array([.1, .4, .35, .8, .2, .9])
+        cutoff = choose_threshold(labels, risk)
+        self.assertAlmostEqual(f1_score(labels, risk >= cutoff), max(f1_score(labels, risk >= t) for t in risk))
+        result = metrics(labels, risk, .5)
+        self.assertEqual(result["confusion_matrix"], {"tp": 2, "fp": 0, "fn": 1, "tn": 3})
+        self.assertEqual((result["precision"], result["accuracy"]), (1, 5 / 6))
+        self.assertAlmostEqual(result["recall"], 2 / 3)
+        self.assertAlmostEqual(result["f1"], .8)
+
+    def test_bootstrap_of_equal_models_has_no_gap(self):
+        rng = np.random.default_rng(3)
+        labels, risk = rng.integers(0, 2, 200), rng.random(200)
+        intervals, gaps = bootstrap(labels, np.arange(200) // 2, {"a": risk, "b": risk}, {"a": .5, "b": .5}, "a", 1, 30)
+        self.assertEqual(gaps, {"b": [0.0, 0.0]})
+        self.assertLess(*intervals["a"]["recall"])
+
+    def test_training_scoring_and_tree_traces(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(models, "GRIDS", SMALL):
             run = Path(folder)
-            accounts, daily, endings = simulate(run / "data", 1000, 42)
-            splits = make_splits(accounts, daily, endings)
-            splits["current"].to_csv(run / "data" / "current_features.csv", index=False)
-            summary = train(run, splits, 42, 1, len(accounts))
-            self.assertTrue(set(summary["features"]).isdisjoint(METADATA))
-            scores = score(run)
-            self.assertEqual(len(scores), int((endings == DAYS).sum()))
-            expected = max(summary["models"], key=lambda k: summary["models"][k]["validation"]["average_precision"])
-            self.assertEqual(summary["winner"], expected)
-            np.testing.assert_allclose(scores.churn_risk_30d, scores[f"{expected}_risk"])
-            self.assertTrue(scores.churn_risk_30d.is_monotonic_decreasing)
-            observed = scores.iloc[0]
-            row = splits["current"].loc[splits["current"].account_id == observed.account_id]
-            traces = trace_models(joblib.load(run / "models" / "fitted.joblib"), row)
-            for key, trace in traces.items():
+            raw = sample()
+            rows = clean(raw)
+            names = split(rows, 42)
+            summary = train(run, rows, names, 42, 1)
+            validation = {k: m["validation"]["average_precision"] for k, m in summary["models"].items()}
+            self.assertEqual(summary["winner"], max(validation, key=validation.get))
+            self.assertEqual(json.loads((run / "results" / "metrics.json").read_text())["winner"], summary["winner"])
+            saved = pd.read_csv(run / "results" / "test_predictions.csv")
+            self.assertEqual(set(saved.customer_id), set(rows.customer_id[names == "test"]))
+            # Changing test outcomes must not change any choice.
+            flipped = rows.copy()
+            flipped.loc[names == "test", TARGET] = 1 - flipped.loc[names == "test", TARGET]
+            other = train(run / "other", flipped, names, 42, 1)
+            for key in summary["models"]:
+                for field in ("settings", "validation"):
+                    self.assertEqual(summary["models"][key][field], other["models"][key][field])
+            scores = score(run, raw)
+            self.assertTrue(scores.churn_risk.is_monotonic_decreasing)
+            row = saved.iloc[[0]]
+            for key, trace in trace_models(joblib.load(run / "models" / "fitted.joblib"), row).items():
+                self.assertAlmostEqual(trace["risk"], row[f"{key}_risk"].iloc[0], places=6)
+                self.assertAlmostEqual(trace["prefix_risks"][-1], trace["risk"], places=5)
                 for path, layout in zip(trace["paths"], trace["layouts"]):
                     node = 1
                     for _, _, operator, _ in path[:DRAWN_DEPTH]:
                         node = 2 * node + (operator in (">", ">="))
                     self.assertIn(node, layout)
-                self.assertAlmostEqual(trace["calibrated_risk"], observed[f"{key}_risk"], places=6)
-                self.assertAlmostEqual(trace["prefix_risks"][-1], trace["raw_risk"], places=6)
 
 
 if __name__ == "__main__":

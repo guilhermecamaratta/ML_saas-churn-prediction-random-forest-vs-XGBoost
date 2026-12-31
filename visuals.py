@@ -1,4 +1,4 @@
-"""Draw the test plots and two animations from real fitted trees and one account's actual paths."""
+"""Draw the test plots and two animations from real fitted trees and one customer's actual paths."""
 from functools import lru_cache
 from pathlib import Path
 
@@ -10,12 +10,12 @@ from matplotlib.ticker import PercentFormatter
 from PIL import Image, ImageDraw, ImageFont
 from sklearn.metrics import precision_recall_curve
 
-from settings import MODEL_NAMES
+from settings import MODEL_NAMES, TARGET
 from tree_traces import DRAWN_DEPTH
 
 BG, PANEL, LINE = "#0b1222", "#141f32", "#30405a"
 INK, MUTED = "#f0f5ff", "#a3b1c9"
-COLORS = {"random_forest": "#00a888", "xgboost": "#e76624"}
+COLORS = {"random_forest": "#00a888", "xgboost": "#e76624", "mlp": "#8f7bf5"}
 SYMBOLS = {"<=": "≤", ">": ">", "<": "<", ">=": "≥"}
 RAISES, LOWERS = "#eb6263", "#338ced"
 S, W, H = 2, 1200, 780  # Draw at double resolution, then downsample to smooth the lines.
@@ -46,29 +46,30 @@ def finish(fig, ax, xlabel, ylabel, legend, path):
 def precision_recall_plot(test, metrics, path):
     fig, ax = dark_axes("Who appears near the top of the risk list?")
     for key, name in MODEL_NAMES.items():
-        p, r, _ = precision_recall_curve(test.churn_30d, test[f"{key}_risk"])
+        p, r, _ = precision_recall_curve(test[TARGET], test[f"{key}_risk"])
         ap = metrics["models"][key]["test"]["average_precision"]
-        shown = r > .002  # Precision over the first handful of alerts is mostly noise.
-        ax.step(r[shown], p[shown], where="post", color=COLORS[key], lw=2, label=f"{name}  ·  AP {ap:.3f}")
-    rate = test.churn_30d.mean()
+        ax.step(r, p, where="post", color=COLORS[key], lw=2, label=f"{name}  ·  AP {ap:.3f}")
+        chosen = metrics["models"][key]["test"]
+        ax.plot(chosen["recall"], chosen["precision"], "o", color=COLORS[key], ms=10, mec=INK, mew=1.5, zorder=4)
+    rate = test[TARGET].mean()
     ax.axhline(rate, color=MUTED, ls=(0, (4, 4)), lw=1.2, label=f"Random ranking  ·  {rate:.1%}")
-    ax.set(xlim=(0, 1), ylim=(0, .35))
-    finish(fig, ax, "Recall: share of all cancellations found", "Precision: share of alerts that cancelled",
-           "upper right", path)
+    ax.set(xlim=(0, 1), ylim=(0, 1.02))
+    finish(fig, ax, "Recall: share of customers who left that we found  (dots: chosen cutoffs)", "Precision: share of alerts who left",
+           "center left", path)
 
 
 def calibration_plot(metrics, path):
     fig, ax = dark_axes("Do the predicted risks match what happened?")
     limit = 0
     for key, name in MODEL_NAMES.items():
-        groups = metrics["models"][key]["test"]["calibration_by_decile"]
+        groups = metrics["models"][key]["test"]["risk_groups"]
         predicted, observed = [g["mean_risk"] for g in groups], [g["churn_rate"] for g in groups]
         limit = max(limit, *predicted, *observed)
         ax.plot(predicted, observed, "o-", color=COLORS[key], lw=2, ms=9, mec=BG, mew=1.6, label=name, zorder=3)
     limit *= 1.08
     ax.plot([0, limit], [0, limit], color=MUTED, ls=(0, (4, 4)), lw=1.2, label="Predicted equals observed")
     ax.set(xlim=(0, limit), ylim=(0, limit))
-    finish(fig, ax, "Average predicted risk in each tenth of the test rows", "Share that cancelled within 30 days",
+    finish(fig, ax, "Average predicted risk in each tenth of the test customers", "Share who had left by the end of month 12",
            "upper left", path)
 
 
@@ -110,12 +111,12 @@ class Canvas:
 
 
 def draw_tree(c, trace, n, revealed, accent):
-    """Draw the top levels of fitted tree n and light the account's path down to `revealed` decisions."""
+    """Draw the top levels of fitted tree n and light the customer's path down to `revealed` decisions."""
     path, value = trace["paths"][n - 1], trace["tree_outputs"][n - 1]
     forest = trace["base_log_odds"] is None
     c.box(40, 116, 640, 640)
     c.text(64, 144, f"Tree {n} of {trace['trees']}", size=17, bold=True)
-    c.text(616, 144, "real fitted splits, account's path lit", MUTED, 12, anchor="rm")
+    c.text(616, 144, "real fitted splits, customer's path lit", MUTED, 12, anchor="rm")
 
     def place(node):
         depth = node.bit_length() - 1
@@ -171,9 +172,9 @@ def draw_ensemble(c, trace, count, accent):
         note = f"average of {count} tree{'s' * (count > 1)}" if forest else f"after {count} adjustment{'s' * (count > 1)}"
     else:
         now = None if forest else 1 / (1 + np.exp(-trace["base_log_odds"]))
-        note = "waiting for the first leaf" if forest else "starting risk, same for every account"
+        note = "waiting for the first leaf" if forest else "starting risk, same for every customer"
     c.text(684, 156, "–" if now is None else f"{now:.1%}", INK, 34, True)
-    c.text(1136, 144, "Raw probability", INK, 14, True, "rm")
+    c.text(1136, 144, "Probability", INK, 14, True, "rm")
     c.text(1136, 166, note, MUTED, 13, anchor="rm")
 
     peak = max(np.abs(values))
@@ -219,24 +220,24 @@ def draw_ensemble(c, trace, count, accent):
         c.dot(*points[-1], 6.5, accent, PANEL, 2)
 
 
-def draw_frame(key, trace, account_id, date, n, revealed, final, progress):
+def draw_frame(key, trace, customer_id, n, revealed, final, progress):
     accent, total = COLORS[key], trace["trees"]
     forest = key == "random_forest"
     c = Canvas()
     c.text(40, 40, "Random Forest: many trees, one average" if forest else "XGBoost: each tree corrects the sum so far", size=27, bold=True)
-    c.text(40, 74, "Will this account cancel in the next 30 days?", MUTED, 15)
-    c.text(1160, 40, account_id, size=20, bold=True, anchor="rm")
-    c.text(1160, 72, f"{date}  ·  synthetic account", MUTED, 13, anchor="rm")
+    c.text(40, 74, "Months 1–9 of phone use. Has this customer left by the end of month 12?", MUTED, 15)
+    c.text(1160, 40, customer_id, size=20, bold=True, anchor="rm")
+    c.text(1160, 72, "UCI Iranian Churn  ·  test customer", MUTED, 13, anchor="rm")
     c.line([(40, 98), (1160, 98)], LINE)
     done = draw_tree(c, trace, n, revealed, accent)
     draw_ensemble(c, trace, n if done else n - 1, accent)
 
     if final:
-        title = f"Calibrated risk: {trace['calibrated_risk']:.1%}"
-        detail = f"Outcomes from a later month adjust the raw {trace['raw_risk']:.1%}. This is the value in the predictions CSV."
+        title = f"Predicted risk: {trace['risk']:.1%}"
+        detail = "This is the value in the test predictions CSV."
     elif n <= 3:
         title = "One tree asks a series of questions"
-        detail = ("At the leaf, the risk is the share of matching training rows that cancelled." if forest
+        detail = ("At the leaf, the risk is the share of matching training rows that churned." if forest
                   else "The leaf holds a small push up or down, added to the running log-odds.")
     else:
         title = "Every tree saw a different sample" if forest else "Each new tree fixes part of the remaining error"
@@ -261,7 +262,7 @@ def palette(accent):
     return image
 
 
-def draw_animation(key, trace, account_id, date, out):
+def draw_animation(key, trace, customer_id, out):
     total = trace["trees"]
     # Walk through three trees step by step, then speed up. Every tree still enters the ensemble.
     steps = []
@@ -274,7 +275,7 @@ def draw_animation(key, trace, account_id, date, out):
     colors = palette(COLORS[key])
     frames = []
     for i, (n, revealed, final, _) in enumerate(steps):
-        frame = draw_frame(key, trace, account_id, date, n, revealed, final, (i + 1) / len(steps))
+        frame = draw_frame(key, trace, customer_id, n, revealed, final, (i + 1) / len(steps))
         frames.append(frame.quantize(palette=colors, dither=Image.Dither.NONE))
     frame.save(out / f"{key}.png", optimize=True)
     frames[0].save(out / f"{key}.gif", save_all=True, append_images=frames[1:], loop=0,

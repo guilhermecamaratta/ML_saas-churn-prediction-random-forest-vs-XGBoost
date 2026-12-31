@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SaaS Churn Lab | Model comparison</title>
+<title>Telecom Churn Lab | Model comparison</title>
 <style>
 :root{color-scheme:dark;--ink:#f0f5ff;--green:#4fd1b5;--muted:#a3b1c9;--line:#30405a;--paper:#0b1222;--panel:#141f32}
 *{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 system-ui,sans-serif}
@@ -20,55 +20,48 @@ input,select,button{font:inherit;color:var(--ink);background:var(--panel);border
 .filters,nav{display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin:12px 0}label{display:grid;gap:3px;font-size:14px}label[hidden]{display:none}
 button:disabled{opacity:.45}nav span{min-width:110px}
 </style></head>
-<body><main><header><p class="meta">SaaS Churn Lab &nbsp; / &nbsp; {{date}}</p>
-<h1>Which accounts will cancel<br>in the next 30 days?</h1>
-<p>Random Forest and XGBoost rank active subscriptions using the previous 90 days of activity. All accounts and cancellations in this experiment are synthetic.</p>
+<body><main><header><p class="meta">Telecom Churn Lab &nbsp; / &nbsp; Iranian Churn, UCI</p>
+<h1>Which phone customers<br>will leave?</h1>
+<p>Two tree models and a neural network read nine totals from months 1–9 and estimate who has left by the end of month 12. These are {{n_test}} real customers kept out of training and tuning.</p>
 <div class="cards"><div class="card"><span>Selected on validation</span><strong>{{winner}}</strong></div>
-<div class="card"><span>Active accounts scored</span><strong>{{count}}</strong></div>
-<div class="card"><span>Accounts flagged</span><strong>{{flagged}}</strong></div>
+<div class="card"><span>Its test precision</span><strong>{{precision}}</strong></div>
+<div class="card"><span>Its test recall</span><strong>{{recall}}</strong></div>
 <div class="card"><span>Test churn rate</span><strong>{{base_rate}}</strong></div></div></header>
 <section><h2>How the models performed</h2>
-<p>Each test observation is one account on one date. In {{n_test}} observations, {{events}} were followed by cancellation within 30 days ({{base_rate}}). Always predicting renewal would give {{renewal_accuracy}} accuracy and miss every cancellation.</p>
-<h3>Classification: who will cancel in 30 days?</h3>
-<div class="scroll"><table class="metric-table"><thead><tr><th scope="col">Test metric or setting</th><th scope="col">Random Forest</th><th scope="col">XGBoost</th><th scope="col">How to read it</th></tr></thead><tbody>{{metrics}}</tbody></table></div>
-<h3>Confusion matrix: what happened after each alert decision?</h3>
-<div class="scroll"><table class="metric-table"><thead><tr><th scope="col">Outcome</th><th scope="col">Random Forest</th><th scope="col">XGBoost</th><th scope="col">How to read it</th></tr></thead><tbody>{{confusion}}</tbody></table></div>
-<p>Before testing, validation average precision was {{forest_val_ap}} for Random Forest and {{boost_val_ap}} for XGBoost. On the test dates, the AP difference (XGBoost minus Random Forest) was {{gap}}. The 95% interval from resampling whole accounts was {{gap_low}} to {{gap_high}}. For a probability-error reference, predicting the same test churn rate for every account gives a Brier score of {{brier_reference}}.</p>
-<figure><img src="visuals/precision_recall.png" alt="Held-out precision versus recall for both models, with the test churn rate as a baseline."></figure>
-<figure><img src="visuals/calibration.png" alt="Average predicted risk versus observed cancellation rate in ten equal-sized groups of test rows, for both models."></figure>
-<h3>Ranking: which accounts should the team review first?</h3>
-<p>Each test date is a separate list of active accounts, sorted by predicted risk. The review budget is 100 accounts per date. Scores give each date equal weight; ties are broken by account ID. Higher is better for all five measures. Here MRR means mean reciprocal rank.</p>
-<div class="scroll"><table class="metric-table"><thead><tr><th scope="col">Ranking metric</th><th scope="col">Random Forest</th><th scope="col">XGBoost</th><th scope="col">How to read it</th></tr></thead><tbody>{{ranking}}</tbody></table></div>
-<h3>Regression: how large or how soon?</h3>
-<p>Both models predict the probability of cancellation within 30 days. Neither produces a dollar amount for lost monthly recurring revenue or a forecast of days until cancellation. N/A means there is no continuous prediction to compare with an observed amount or duration. The dollar examples below illustrate the units.</p>
-<div class="scroll"><table class="metric-table"><thead><tr><th scope="col">Regression metric</th><th scope="col">Random Forest</th><th scope="col">XGBoost</th><th scope="col">How to read it</th></tr></thead><tbody>{{regression}}</tbody></table></div>
-<p class="links"><a href="visuals/random_forest.gif">Watch Random Forest average its trees</a><a href="visuals/xgboost.gif">Watch XGBoost accumulate tree adjustments</a></p></section>
-<section><h2>Account risk scores</h2><p>Explore the {{sample_size}} highest-ranked accounts on {{date}}. An alert means the selected model reached its validation threshold.</p>
-<div class="filters"><label>Account ID<input id="search" placeholder="Search accounts" type="search"></label>
-<label id="status-filter">Alert status<select id="status"><option value="all">All accounts</option><option value="yes">Flagged</option><option value="no">Below threshold</option></select></label></div>
-<div class="scroll"><table><thead><tr><th>Account</th><th>Random Forest</th><th>XGBoost</th><th>Selected risk</th><th>Active days / 30</th><th>Alert</th></tr></thead><tbody id="accounts"></tbody></table></div>
-<nav aria-label="Results navigation"><button id="prev">Previous</button><span id="position" aria-live="polite"></span><button id="next">Next</button></nav></section></main>
+<p>{{events}} of the {{n_test}} test customers left. Saying that everyone stays would be right {{stay_accuracy}} of the time and find none of them. Predicting the churn rate for everyone gives a Brier score of {{brier_reference}}.</p>
+{{metrics}}
+<h3>Confusion matrix: what happened after each decision?</h3>
+{{confusion}}
+<figure><img src="visuals/precision_recall.png" alt="Test precision against recall for the three models, with the chosen cutoffs marked and the churn rate as a baseline."></figure>
+<figure><img src="visuals/calibration.png" alt="Average predicted risk against the observed churn rate in ten groups of test customers."></figure>
+<p>The file has no dates per customer, so these results do not show how the models would do in future months.</p>
+<p class="links"><a href="visuals/random_forest.gif">Watch Random Forest average its trees</a><a href="visuals/xgboost.gif">Watch XGBoost add up its trees</a></p></section>
+<section><h2>Test customers, highest risk first</h2><p>Order and alerts follow the selected model. The last column is what really happened.</p>
+<div class="filters"><label>Customer<input id="search" placeholder="Search customers" type="search"></label>
+<label>Alert<select id="status"><option value="all">All customers</option><option value="yes">Flagged</option><option value="no">Not flagged</option></select></label></div>
+<div class="scroll"><table><thead><tr><th>Customer</th><th>Random Forest</th><th>XGBoost</th><th>MLP</th><th>Seconds of use</th><th>Complained</th><th>Alert</th><th>Outcome</th></tr></thead><tbody id="customers"></tbody></table></div>
+<nav aria-label="Results navigation"><button id="prev">Previous</button><span id="position" aria-live="polite"></span><button id="next">Next</button></nav></section>
+<p>Data: Iranian Churn, UCI Machine Learning Repository, <a href="https://doi.org/10.24432/C5JW3Z">10.24432/C5JW3Z</a>, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Predictions and splits were added by this project.</p></main>
 <script type="application/json" id="data">{{rows}}</script>
 <script>
 const records = JSON.parse(document.getElementById("data").textContent);
 const byId = (id) => document.getElementById(id);
 const pct = (value) => (100 * value).toFixed(2) + "%";
 let page = 0;
-// The filter only helps when the listed accounts include both statuses.
-byId("status-filter").hidden = new Set(records.map(row => row.flagged)).size < 2;
 function refresh() {
   const query = byId("search").value.trim().toLowerCase();
   const status = byId("status").value;
-  const matches = records.filter(row => row.account_id.toLowerCase().includes(query)
+  const matches = records.filter(row => row.customer_id.toLowerCase().includes(query)
     && (status === "all" || row.flagged === (status === "yes")));
   const start = page * 15;
   const visible = matches.slice(start, start + 15);
-  const body = byId("accounts");
+  const body = byId("customers");
   body.replaceChildren();
   for (const row of visible) {
     const tr = document.createElement("tr");
-    for (const value of [row.account_id, pct(row.random_forest_risk), pct(row.xgboost_risk),
-                         pct(row.churn_risk_30d), row.active_days_30d, row.flagged ? "Flagged" : "Below threshold"]) {
+    for (const value of [row.customer_id, pct(row.random_forest_risk), pct(row.xgboost_risk),
+                         pct(row.mlp_risk), row.seconds,
+                         row.complained ? "Yes" : "No", row.flagged ? "Flagged" : "–", row.churned ? "Left" : "Stayed"]) {
       const td = document.createElement("td");
       td.textContent = value;
       tr.appendChild(td);
